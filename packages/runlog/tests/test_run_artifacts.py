@@ -307,3 +307,20 @@ def test_reexecution_names_a_missing_initial_observation(finished, game_bundle) 
     assert result["ok"] is False
     assert result["steps_checked"] == 0
     assert result["mismatches"] == ["missing step 0 observation"]
+
+
+@pytest.mark.parametrize("field", ["snapshot", "frames", "new_milestones"])
+def test_reexecution_checks_recorded_telemetry(finished, game_bundle, field) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    _, _, _, events = finished
+    observation = next(e for e in events if e.type == "obs" and e.step == 1)
+    changes = {
+        "snapshot": {**observation.data["snapshot"], "milestones": 123},
+        "frames": observation.data["frames"] + 1,
+        "new_milestones": [100],
+    }
+    revised = [replace(e, data={**e.data, field: changes[field]}) if e == observation else e for e in events]
+    result = reexecute(revised, game_bundle)
+    assert not result["ok"]
+    assert result["mismatches"] == [f"step 1: {field} differs"]

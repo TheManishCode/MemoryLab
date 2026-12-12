@@ -12,7 +12,7 @@ from labharness.bundle import GameBundle
 from labharness.detectors import LoopEvent, detect
 from labharness.emulator import Limits
 from labharness.errors import HarnessError
-from labharness.session import Session
+from labharness.session import Session, StepRecord
 from labharness.tools import action_from_call
 
 from .events import MEM_DELETE_TYPES, MEM_WRITE_TYPES, Event, EventRejected
@@ -134,6 +134,19 @@ def verify_detectors(events: Sequence[Event]) -> list[str]:
     return [] if expected == recorded else [f"recorded detector events differ from recomputation ({len(recorded)} vs {len(expected)})"]
 
 
+def _telemetry_mismatches(record: StepRecord, observation: Event) -> list[str]:
+    expected = {
+        "snapshot": record.snapshot.to_dict(),
+        "frames": record.frames,
+        "new_milestones": list(record.new_milestones),
+    }
+    return [
+        f"step {record.step}: {field} differs"
+        for field, value in expected.items()
+        if observation.data.get(field) != value
+    ]
+
+
 def reexecute(events: Sequence[Event], game: GameBundle) -> dict[str, Any]:
     """Re-run every recorded game action on a fresh emulator and compare each step's RAM digest
     and score to the recorded `obs`. Works because the game is deterministic (game_seed null)."""
@@ -153,6 +166,7 @@ def reexecute(events: Sequence[Event], game: GameBundle) -> dict[str, Any]:
                 mismatches.append("step 0 RAM differs from the recorded start")
             if obs[0].data["score"] != first.score:
                 mismatches.append("step 0: score differs")
+            mismatches.extend(_telemetry_mismatches(first, obs[0]))
         if mismatches:
             return {"steps_checked": 0, "mismatches": mismatches, "score": first.score, "ok": False}
         for e in obs[1:]:
@@ -173,5 +187,6 @@ def reexecute(events: Sequence[Event], game: GameBundle) -> dict[str, Any]:
                 mismatches.append(f"step {e.step}: RAM digest differs")
             if rec.score != e.data["score"]:
                 mismatches.append(f"step {e.step}: score differs")
+            mismatches.extend(_telemetry_mismatches(rec, e))
         final_score = session.tracker.score
     return {"steps_checked": checked, "mismatches": mismatches, "score": final_score, "ok": not mismatches}
