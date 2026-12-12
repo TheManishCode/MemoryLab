@@ -169,3 +169,21 @@ def test_watch_falls_back_to_polling_after_repeated_stream_failures(monkeypatch:
     assert "falling back to polling /events" in out.notes
     assert [line.split()[0] for line in out.lines] == ["1", "2"]
     assert sleeps == [1.1, 2.2], "no wait after the last failure: polling starts straight away"
+
+def test_watch_keeps_streaming_after_drops_that_recovered(monkeypatch: pytest.MonkeyPatch) -> None:
+    events = [
+        {"seq": 1, "step": 1, "type": "obs", "data": {"score": 1}},
+        {"seq": 2, "step": 2, "type": "obs", "data": {"score": 2}},
+        {"seq": 3, "step": 3, "type": "obs", "data": {"score": 3}},
+        {"seq": 4, "step": 3, "type": "run.state", "data": {"state": "completed"}},
+    ]
+    api, out = _Api(events), _Out()
+    sleeps: list[float] = []
+    sessions: list[list[Any]] = [[{"t": "event", **e}, WebSocketException("connection reset")] for e in events[:3]]
+    sessions.append([{"t": "event", **events[3]}])
+    opened = _sessions(monkeypatch, sessions)
+
+    assert Watcher(_app(api, out, sleeps.append), "r", sleep=sleeps.append).run(poll_only=False, from_start=True) == 0
+    assert len(opened) == 4, "each drop is retried: every reconnect before this one streamed events"
+    assert "falling back to polling /events" not in out.notes, "a stream that keeps recovering is still working"
+    assert [line.split()[0] for line in out.lines] == ["1", "2", "3", "4"]

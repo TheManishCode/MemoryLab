@@ -1,5 +1,5 @@
 """`runs watch`: stream ticket, then the WebSocket live tail; on a drop, a new ticket and a resume from the last seq; after
-repeated failures, poll /events. Ends when the run reaches a final state."""
+repeated failures without progress, poll /events. Ends when the run reaches a final state."""
 
 import json
 import time
@@ -115,8 +115,12 @@ class Watcher:
                                         auth=self.app.api.store.load() is not None)
         failures = 0
         while self.final is None and not poll_only and failures < MAX_WS_FAILURES:
+            shown = self.last_seq
             if self.live():
                 break
+            # a socket that streamed events before it dropped did its job: the next drop starts the count again, so a
+            # long watch on a flaky link keeps streaming instead of degrading to polling after three unrelated drops
+            failures = 0 if self.last_seq > shown else failures
             failures += 1
             self.app.out.note(f"disconnected; resuming ({failures}/{MAX_WS_FAILURES})")
             if failures < MAX_WS_FAILURES:
