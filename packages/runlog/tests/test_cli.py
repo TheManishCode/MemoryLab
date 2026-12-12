@@ -18,6 +18,7 @@ def test_cli_agrees_with_reexecution(game_bundle, store, tmp_path, capsys) -> No
     assert main(["verify", str(bundle), "--game", str(game)]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is True and report["reexecution"]["ok"] is True
+    assert report["checks"] == {"expected_sha256": None, "archive": True, "emulator": True}
 
 
 @pytest.mark.parametrize("replay_ok", [True, False])
@@ -97,6 +98,11 @@ def test_cli_can_verify_the_export_digest(game_bundle, store, tmp_path, capsys, 
     assert main(["verify", str(bundle), "--sha256", digest]) == (0 if matches else 1)
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is matches
+    assert report["checks"] == {
+        "expected_sha256": matches,
+        "archive": True if matches else None,
+        "emulator": None,
+    }
     if not matches:
         assert report["problems"] == ["archive SHA-256 does not match the expected digest"]
         assert report["summary"] == {}
@@ -105,7 +111,12 @@ def test_cli_can_verify_the_export_digest(game_bundle, store, tmp_path, capsys, 
 def test_cli_reports_an_unreadable_export_as_json(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
     assert main(["verify", str(tmp_path / "missing.zip")]) == 1
     report = json.loads(capsys.readouterr().out)
-    assert report == {"ok": False, "problems": ["could not read the export bundle"], "summary": {}}
+    assert report == {
+        "ok": False,
+        "problems": ["could not read the export bundle"],
+        "summary": {},
+        "checks": {"expected_sha256": None, "archive": None, "emulator": None},
+    }
 
 
 def test_demo_generates_an_export_that_replays_offline(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]

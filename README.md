@@ -96,7 +96,10 @@ value from a trusted source to verify another copy offline:
 ```
 
 Without `--sha256`, verification checks internal consistency, not who produced
-the archive. Add `--game packages/games/fixture` to re-execute a run recorded
+the archive. The JSON `checks` field reports `true` for a passed check, `false`
+for a failed check, and `null` for one that did not run. It distinguishes an
+expected digest match, internal archive verification, and emulator replay.
+Add `--game packages/games/fixture` to re-execute a run recorded
 with that fixture. A fork's archive can be checked without `--game`, but this
 command cannot reconstruct its parent checkpoint.
 

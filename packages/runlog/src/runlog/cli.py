@@ -92,13 +92,22 @@ def main(argv: list[str] | None = None) -> int:
         blob = Path(args.bundle).read_bytes()
     except OSError:
         blob = None
+    checks: dict[str, bool | None] = {"expected_sha256": None, "archive": None, "emulator": None}
     if blob is None:
         report = BundleReport(False, ["could not read the export bundle"])
-    elif expected is not None and hashlib.sha256(blob).hexdigest() != expected.lower():
-        report = BundleReport(False, ["archive SHA-256 does not match the expected digest"])
     else:
-        report = verify_bundle(blob)
-    out: dict[str, object] = {"problems": report.problems, "summary": report.summary}
+        if expected is not None:
+            checks["expected_sha256"] = hashlib.sha256(blob).hexdigest() == expected.lower()
+        if checks["expected_sha256"] is False:
+            report = BundleReport(False, ["archive SHA-256 does not match the expected digest"])
+        else:
+            report = verify_bundle(blob)
+            checks["archive"] = report.ok
+    out: dict[str, object] = {
+        "problems": report.problems,
+        "summary": report.summary,
+        "checks": checks,
+    }
     if args.game and blob is not None and report.ok:
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
@@ -122,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
                         rex = reexecute(events, game)
                         out["reexecution"] = rex
                         report.ok = rex["ok"]
+                        checks["emulator"] = report.ok
     report.ok = report.ok and not report.problems
     out["ok"] = report.ok
     json.dump(out, sys.stdout, indent=1, sort_keys=True)
