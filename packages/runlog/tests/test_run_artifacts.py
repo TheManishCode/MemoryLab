@@ -324,3 +324,27 @@ def test_reexecution_checks_recorded_telemetry(finished, game_bundle, field) -> 
     result = reexecute(revised, game_bundle)
     assert not result["ok"]
     assert result["mismatches"] == [f"step 1: {field} differs"]
+
+
+def test_export_verification_requires_a_terminal_lifecycle_state(finished, store, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from runlog import bundle
+
+    run_id, _, _, events = finished
+    incomplete = events[:-1]
+    assert verify_log(incomplete) == []  # a valid live log is not a valid finished export
+    assert final_state(incomplete)[0] == "stopping"
+
+    class PartialRunReader:
+        def __init__(self, store, run_id):  # type: ignore[no-untyped-def]
+            pass
+
+        def iter_events(self):  # type: ignore[no-untyped-def]
+            return iter(incomplete)
+
+    with monkeypatch.context() as writer:
+        writer.setattr(bundle, "EventLogReader", PartialRunReader)
+        build_export(store, run_id)
+
+    report = verify_bundle(store.get(f"runs/{run_id}/bundle.zip"))
+    assert not report.ok
+    assert report.problems == ["event log does not end in a terminal run state"]

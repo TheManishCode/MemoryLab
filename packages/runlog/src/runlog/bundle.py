@@ -17,6 +17,7 @@ from labharness.constants import canonical_json
 
 from .eventlog import EventLogReader, load_index
 from .events import Event, EventRejected, canonical, parse_line
+from .lifecycle import FINAL
 from .manifest import load_manifest, manifest_sha256
 from .redaction import scan_bytes
 from .replay import compute_score, memory_rows, memory_tree_at, verify_detectors, verify_log
@@ -156,6 +157,8 @@ def verify_bundle(blob: bytes) -> BundleReport:
             report.problems.append("event log run ID does not match the bundle")
         report.problems += verify_log(events) + verify_detectors(events)
         score = compute_score(events)
+        if score["final_state"] not in FINAL:
+            report.problems.append("event log does not end in a terminal run state")
         derived = {
             "score.json": canonical_json(score),
             "memory/final.json": canonical_json(memory_tree_at(events)),
