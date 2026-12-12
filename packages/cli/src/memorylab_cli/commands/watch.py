@@ -68,7 +68,12 @@ class Watcher:
 
     def live(self) -> bool:
         """One WebSocket session. True if it ended cleanly because the run finished."""
-        ticket = self._ticket()
+        try:
+            ticket = self._ticket()
+        except CliError as exc:
+            if exc.code != "network":
+                raise
+            return False                                 # a blip reaching the API is a disconnect, not a dead watch
         url = f"{self.app.cfg.ws_base}/ws/runs/{self.run_id}?ticket={ticket}"
         try:
             with connect(url, origin=Origin(self.app.cfg.web_url), open_timeout=10, max_size=2**20, close_timeout=2) as ws:

@@ -9,6 +9,7 @@ from websockets.exceptions import WebSocketException
 from memorylab_cli.app import App
 from memorylab_cli.commands import watch as watch_module
 from memorylab_cli.commands.watch import Watcher
+from memorylab_cli.errors import CliError
 from memorylab_cli.exitcodes import EXIT_CODES
 
 
@@ -46,8 +47,10 @@ class _Out:
 class _Api:
     """The run's event log behind the two endpoints the watcher reads."""
 
-    def __init__(self, events: list[dict[str, Any]], status: str = "running") -> None:
+    def __init__(self, events: list[dict[str, Any]], status: str = "running",
+                 ticket_errors: list[Exception] | None = None) -> None:
         self.events, self.status, self.tickets = events, status, 0
+        self.ticket_errors = list(ticket_errors or [])
         self.store = SimpleNamespace(load=lambda: None)
 
     def get(self, path: str, *, params: dict[str, int], auth: bool) -> dict[str, Any]:
@@ -60,6 +63,8 @@ class _Api:
 
     def post(self, path: str, *, auth: bool) -> dict[str, str]:
         assert path == "/runs/r/stream-ticket" and auth is False
+        if self.ticket_errors:
+            raise self.ticket_errors.pop(0)
         self.tickets += 1
         return {"ticket": f"t{self.tickets}"}
 
@@ -187,3 +192,25 @@ def test_watch_keeps_streaming_after_drops_that_recovered(monkeypatch: pytest.Mo
     assert len(opened) == 4, "each drop is retried: every reconnect before this one streamed events"
     assert "falling back to polling /events" not in out.notes, "a stream that keeps recovering is still working"
     assert [line.split()[0] for line in out.lines] == ["1", "2", "3", "4"]
+
+
+def test_watch_retries_when_the_ticket_request_itself_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = _Api(EVENTS, ticket_errors=[CliError("network", "could not reach the API")])
+    out = _Out()
+    sleeps: list[float] = []
+    opened = _sessions(monkeypatch, [[{"t": "event", **EVENTS[0]}, {"t": "event", **EVENTS[1]}]])
+
+    assert Watcher(_app(api, out, sleeps.append), "r", sleep=sleeps.append).run(poll_only=False, from_start=True) == 0
+    assert api.tickets == 1 and len(opened) == 1, "the failed ticket is asked for again, then the stream opens"
+    assert "disconnected; resuming (1/3)" in out.notes, "a blip asking for a ticket is a disconnect, not a fatal error"
+    assert [line.split()[0] for line in out.lines] == ["1", "2"]
+
+
+def test_watch_surfaces_a_ticket_error_that_is_not_a_network_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = _Api(EVENTS, ticket_errors=[CliError("not_found", "no such run", 404)])
+    out = _Out()
+    _sessions(monkeypatch, [])
+
+    with pytest.raises(CliError) as raised:
+        Watcher(_app(api, out, lambda _: None), "r").run(poll_only=False, from_start=True)
+    assert raised.value.code == "not_found", "a missing run is reported, not retried"
