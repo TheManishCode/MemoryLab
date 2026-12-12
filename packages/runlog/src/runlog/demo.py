@@ -31,8 +31,20 @@ def make_demo(game_dir: Path, output: Path) -> dict[str, Any]:
     preset = get_preset(config.preset_ref)
     usage = Usage(input_tokens=0, output_tokens=0)
     script = [
-        ScriptedStep((("press", {"buttons": ["Right"] * 3, "hold_frames": 1}),), usage=usage),
-        ScriptedStep((("press", {"buttons": ["Down"] * 3, "hold_frames": 1}),), usage=usage),
+        ScriptedStep(
+            (
+                ("press", {"buttons": ["Right"] * 3, "hold_frames": 1}),
+                ("mem_write", {"path": "route.md", "content": "Head south at the next turn."}),
+            ),
+            usage=usage,
+        ),
+        ScriptedStep(
+            (
+                ("mem_read", {"path": "route.md"}),
+                ("press", {"buttons": ["Down"] * 3, "hold_frames": 1}),
+            ),
+            usage=usage,
+        ),
     ]
     with TemporaryDirectory(prefix="memorylab-demo-") as scratch:
         store = LocalObjectStore(scratch)

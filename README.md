@@ -65,8 +65,10 @@ From the clone, run `uv sync --locked --package runlog`, then:
 ```
 
 This records two scripted turns in the bundled game and verifies the result by
-running the actions again. It needs no service or API key and is not a model
-benchmark. The demo command prints the ZIP's SHA-256 and will not overwrite an
+running the actions again. The script writes a route note on turn one and reads
+it on turn two. Open `memory/history.jsonl` and `memory/final.json` in the ZIP to
+inspect the note. The script follows fixed actions, so this is not a model
+benchmark. It needs no service or API key. The demo command prints the ZIP's SHA-256 and will not overwrite an
 existing file.
 
 ### Verify a downloaded run

@@ -1,4 +1,5 @@
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -113,6 +114,16 @@ def test_demo_generates_an_export_that_replays_offline(tmp_path, capsys) -> None
     assert main(["demo", "--game", str(game), "--out", str(export)]) == 0
     created = json.loads(capsys.readouterr().out)
     assert created["provider"] == "scripted"
+    with zipfile.ZipFile(export) as archive:
+        history = [json.loads(line) for line in archive.read("memory/history.jsonl").splitlines()]
+        final = json.loads(archive.read("memory/final.json"))
+        events = [json.loads(line) for line in archive.read("events.jsonl").splitlines()]
+    assert [(row["step"], row["path"]) for row in history] == [(1, "route.md")]
+    assert final["route.md"]["content"] == "Head south at the next turn."
+    assert any(
+        event["type"] == "mem.read" and event["step"] == 2 and event["data"]["path"] == "route.md"
+        for event in events
+    )
     assert main(["verify", str(export), "--game", str(game), "--sha256", created["sha256"]]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is True and report["summary"]["progress_score"] >= 1
