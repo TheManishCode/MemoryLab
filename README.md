@@ -71,6 +71,12 @@ inspect the note. The script follows fixed actions, so this is not a model
 benchmark. It needs no service or API key. The demo command prints the ZIP's SHA-256 and will not overwrite an
 existing file.
 
+To see what the memory switch changes, run the same demo with `--no-memory`
+and a different output path. Its archive has no memory history and records
+both memory calls as rejected. Both scripts make the same game moves and can
+reach the same score. This checks the memory feature; it does not measure
+whether memory helps a model play better.
+
 ### Verify a downloaded run
 
 `memorylab runs export <run-id>` prints the archive's checked SHA-256. Use that

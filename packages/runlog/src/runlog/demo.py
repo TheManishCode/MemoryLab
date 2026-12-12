@@ -8,6 +8,7 @@ from uuid import uuid4
 from labharness.agent import AgentLoop, Caps, RunConfig
 from labharness.bundle import load_bundle
 from labharness.emulator import Limits
+from labharness.memory import MemoryConfig
 from labharness.presets import get_preset
 from labharness.providers import FakeProvider, ScriptedStep, Usage
 from labharness.session import Session
@@ -19,7 +20,7 @@ from .manifest import build_manifest, seal_manifest
 from .store import LocalObjectStore
 
 
-def make_demo(game_dir: Path, output: Path) -> dict[str, Any]:
+def make_demo(game_dir: Path, output: Path, *, memory_enabled: bool = True) -> dict[str, Any]:
     if output.exists():
         raise FileExistsError(output)
     game = load_bundle(game_dir)
@@ -27,7 +28,13 @@ def make_demo(game_dir: Path, output: Path) -> dict[str, Any]:
         raise ValueError("the scripted demo requires the bundled MemoryLab fixture")
     limits = Limits()
     run_id = str(uuid4())
-    config = RunConfig("fake", "scripted-replay-demo", "general@1", caps=Caps(max_steps=2))
+    config = RunConfig(
+        "fake",
+        "scripted-replay-demo",
+        "none@1",
+        memory=MemoryConfig(enabled=memory_enabled),
+        caps=Caps(max_steps=2),
+    )
     preset = get_preset(config.preset_ref)
     usage = Usage(input_tokens=0, output_tokens=0)
     script = [
@@ -72,4 +79,10 @@ def make_demo(game_dir: Path, output: Path) -> dict[str, Any]:
         info = build_export(store, run_id)
         with output.open("xb") as file:
             file.write(store.get(f"runs/{run_id}/bundle.zip"))
-    return {"provider": "scripted", "run_id": run_id, "file": str(output), "sha256": info.sha256}
+    return {
+        "memory_enabled": memory_enabled,
+        "provider": "scripted",
+        "run_id": run_id,
+        "file": str(output),
+        "sha256": info.sha256,
+    }

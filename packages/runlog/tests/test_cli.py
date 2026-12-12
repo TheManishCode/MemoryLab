@@ -131,3 +131,26 @@ def test_demo_generates_an_export_that_replays_offline(tmp_path, capsys) -> None
     before = export.read_bytes()
     assert main(["demo", "--game", str(game), "--out", str(export)]) == 1
     assert export.read_bytes() == before
+
+
+def test_demo_without_memory_keeps_the_same_script_and_rejects_memory_calls(
+    tmp_path, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    export = tmp_path / "no-memory.zip"
+    assert main(["demo", "--game", str(game), "--out", str(export), "--no-memory"]) == 0
+    created = json.loads(capsys.readouterr().out)
+    assert created["memory_enabled"] is False
+    with zipfile.ZipFile(export) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        events = [json.loads(line) for line in archive.read("events.jsonl").splitlines()]
+        assert archive.read("memory/history.jsonl") == b""
+    assert manifest["mode"] == "demo" and manifest["memory"]["enabled"] is False
+    assert [e["data"]["reason"] for e in events if e["type"] == "mem.reject"] == [
+        "memory_disabled",
+        "memory_disabled",
+    ]
+    assert main(["verify", str(export), "--game", str(game)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["summary"]["progress_score"] == 1
+    assert report["reexecution"]["steps_checked"] == 2

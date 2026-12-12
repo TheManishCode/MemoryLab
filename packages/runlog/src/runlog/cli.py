@@ -58,10 +58,13 @@ def main(argv: list[str] | None = None) -> int:
         "--game", type=Path, required=True, help="bundled MemoryLab fixture directory"
     )
     demo.add_argument("--out", type=Path, required=True, help="new ZIP file to write")
+    demo.add_argument(
+        "--no-memory", action="store_true", help="run the same script with memory disabled"
+    )
     args = parser.parse_args(argv)
     if args.cmd == "demo":
         try:
-            result = make_demo(args.game, args.out)
+            result = make_demo(args.game, args.out, memory_enabled=not args.no_memory)
         except (OSError, HarnessError, ValueError) as exc:
             print(f"could not create demo: {exc}", file=sys.stderr)
             return 1
