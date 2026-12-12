@@ -48,6 +48,24 @@ def _has_key_field(value: Any) -> bool:
     return False
 
 
+MAX_PRESET_TEXT_CHARS = 4000      # the API's cap on custom preset text (labharness.presets.MAX_CUSTOM_CHARS)
+
+
+def _read_preset_text(path: str) -> str:
+    """The custom preset text from a file. Refuse here what the API would refuse, and name the file when it cannot be
+    read as text."""
+    try:
+        text = Path(path).read_text()
+    except UnicodeDecodeError:
+        raise CliError("config", f"{path} is not UTF-8 text") from None
+    except OSError as exc:
+        raise CliError("config", f"cannot read {path}: {exc.strerror or exc}") from None
+    if len(text) > MAX_PRESET_TEXT_CHARS:
+        raise CliError("validation_failed",
+                       f"{path} holds {len(text)} characters; a custom preset is limited to {MAX_PRESET_TEXT_CHARS}")
+    return text
+
+
 def _choose(prompt: str, options: list[str], default: str | None = None) -> str:
     return str(click.prompt(prompt, type=click.Choice(options), default=default, err=True))
 
@@ -98,7 +116,7 @@ def runs_new(config_file: str | None, game: str | None, visibility: str | None, 
         if visibility:
             body["visibility"] = visibility
     if preset_text_file:
-        body["preset_text"] = Path(preset_text_file).read_text()
+        body["preset_text"] = _read_preset_text(preset_text_file)
     if validate_only:
         probe = {k: v for k, v in body.items() if k in ("config", "caps", "preset_text")}
         out = app.api.post("/runs/validate", probe)
@@ -389,7 +407,7 @@ def fork(run_id: str, checkpoint_id: str, sets: tuple[str, ...], max_steps: int,
     body: dict[str, Any] = {"checkpoint_id": checkpoint_id, "config_patch": patch, "visibility": visibility,
                             "caps": {"max_steps": max_steps, "max_tokens": max_tokens, "max_wall_s": max_wall_s}}
     if preset_text_file:
-        body["preset_text"] = Path(preset_text_file).read_text()
+        body["preset_text"] = _read_preset_text(preset_text_file)
     key = read_secret("provider API key", from_stdin=api_key_stdin)
     created = app.api.post(f"/runs/{run_id}/fork", _send_key(body, key))
     del key

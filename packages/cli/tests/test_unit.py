@@ -14,7 +14,7 @@ import pytest
 from click.testing import CliRunner
 
 from memorylab_cli.api import Api
-from memorylab_cli.commands.runs import _write_atomic
+from memorylab_cli.commands.runs import MAX_PRESET_TEXT_CHARS, _read_preset_text, _write_atomic
 from memorylab_cli.config import Config, from_env
 from memorylab_cli.errors import CliError
 from memorylab_cli.exitcodes import EXIT_CODES, exit_code_for
@@ -404,3 +404,32 @@ def test_a_failed_replace_does_not_leave_the_part_file(tmp_path: Path) -> None:
     with pytest.raises(CliError):
         _write_atomic(target, b"PK\x03\x04")
     assert [p.name for p in tmp_path.iterdir()] == ["run.zip"], "the temporary copy is cleaned up"
+
+
+def test_preset_text_comes_from_the_file_unchanged(tmp_path: Path) -> None:
+    f = tmp_path / "preset.txt"
+    f.write_text("Play to win. Remember: café ✓\n", encoding="utf-8")
+    assert _read_preset_text(str(f)) == "Play to win. Remember: café ✓\n"
+
+
+def test_preset_text_that_is_not_utf8_names_the_file(tmp_path: Path) -> None:
+    f = tmp_path / "preset.pdf"
+    f.write_bytes(b"%PDF-1.7\xff\xfe not text")
+    with pytest.raises(CliError) as raised:
+        _read_preset_text(str(f))
+    assert raised.value.code == "config" and str(f) in raised.value.title
+
+
+def test_preset_text_over_the_server_limit_is_refused_before_the_request(tmp_path: Path) -> None:
+    f = tmp_path / "long.txt"
+    f.write_text("x" * (MAX_PRESET_TEXT_CHARS + 1), encoding="utf-8")
+    with pytest.raises(CliError) as raised:
+        _read_preset_text(str(f))
+    assert raised.value.code == "validation_failed", "the same code the API would answer with"
+    assert str(MAX_PRESET_TEXT_CHARS) in raised.value.title and str(f) in raised.value.title
+
+
+def test_a_preset_text_file_that_vanished_says_so(tmp_path: Path) -> None:
+    with pytest.raises(CliError) as raised:
+        _read_preset_text(str(tmp_path / "gone.txt"))
+    assert raised.value.code == "config" and "gone.txt" in raised.value.title
