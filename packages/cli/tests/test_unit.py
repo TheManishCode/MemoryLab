@@ -14,6 +14,7 @@ import pytest
 from click.testing import CliRunner
 
 from memorylab_cli.api import Api
+from memorylab_cli.commands.runs import _write_atomic
 from memorylab_cli.config import Config, from_env
 from memorylab_cli.errors import CliError
 from memorylab_cli.exitcodes import EXIT_CODES, exit_code_for
@@ -379,3 +380,27 @@ def test_dream_changes_pair_each_change_with_the_previous_file() -> None:
     assert got == [(1, "a.md", "correct", "one\nwrong\n", "one\nmerged\n"), (1, "b.md", "prune", "dup\n", None),
                    (1, "global.md", "promote", None, "pin"), (2, "a.md", "correct", "agent", "two")]
     assert len(dream_changes(log, at_step=4)) == 3 and dream_changes(log, at_step=3) == [] and dream_changes([]) == []
+
+
+def test_a_file_that_cannot_be_written_names_the_path_and_leaves_nothing_behind(tmp_path: Path) -> None:
+    target = tmp_path / "missing" / "run.zip"
+    with pytest.raises(CliError) as raised:
+        _write_atomic(target, b"PK\x03\x04")
+    assert raised.value.code == "config", "a bad -o path is the user's own setting, not an internal fault"
+    assert str(target) in raised.value.title
+    assert not target.parent.exists(), "no directory is invented for a download"
+
+
+def test_a_written_download_leaves_no_part_file(tmp_path: Path) -> None:
+    target = tmp_path / "run.zip"
+    _write_atomic(target, b"PK\x03\x04")
+    assert target.read_bytes() == b"PK\x03\x04"
+    assert [p.name for p in tmp_path.iterdir()] == ["run.zip"]
+
+
+def test_a_failed_replace_does_not_leave_the_part_file(tmp_path: Path) -> None:
+    target = tmp_path / "run.zip"
+    target.mkdir()                                     # replacing a directory with a file fails
+    with pytest.raises(CliError):
+        _write_atomic(target, b"PK\x03\x04")
+    assert [p.name for p in tmp_path.iterdir()] == ["run.zip"], "the temporary copy is cleaned up"

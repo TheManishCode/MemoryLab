@@ -271,9 +271,15 @@ def runs_score(run_id: str, as_json: bool) -> None:
 
 
 def _write_atomic(path: Path, data: bytes) -> None:
+    """Keep the file whole or not at all: a download lands beside its target first, and a failure names the path the
+    user chose instead of surfacing as an unexpected exception."""
     tmp = path.with_name(f".{path.name}.part")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise CliError("config", f"cannot write {path}: {exc.strerror or exc}") from None
 
 
 @runs.command("frame")
