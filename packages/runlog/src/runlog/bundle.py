@@ -154,8 +154,13 @@ def _verify_archive(zf: zipfile.ZipFile, report: BundleReport) -> BundleReport:
     for name, listed in meta["files"].items():
         if name not in names:
             report.problems.append(f"{name} listed but missing")
-        elif hashlib.sha256(zf.read(name)).hexdigest() != listed["sha256"]:
-            report.problems.append(f"{name} failed its checksum")
+        else:
+            data = zf.read(name)
+            size = listed.get("bytes")
+            if type(size) is not int or size != len(data):
+                report.problems.append(f"{name} size does not match the inventory")
+            if hashlib.sha256(data).hexdigest() != listed["sha256"]:
+                report.problems.append(f"{name} failed its checksum")
     for name in names:
         if name != "bundle.json" and name not in meta["files"]:
             report.problems.append(f"{name} is not listed")

@@ -365,3 +365,22 @@ def test_bundle_reports_an_archive_read_failure(finished, store, monkeypatch) ->
     report = verify_bundle(blob)
     assert not report.ok and report.summary == {}
     assert report.problems == ["could not read the export archive"]
+
+
+def test_bundle_checks_the_declared_size_of_each_file(finished, store, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from runlog import bundle
+
+    run_id, _, _, _ = finished
+    canonical = bundle.canonical_json
+
+    def stale_size(obj):  # type: ignore[no-untyped-def]
+        if isinstance(obj, dict) and "files" in obj and "format" in obj:
+            obj["files"]["score.json"]["bytes"] += 1
+        return canonical(obj)
+
+    with monkeypatch.context() as writer:
+        writer.setattr(bundle, "canonical_json", stale_size)
+        build_export(store, run_id)
+    report = verify_bundle(store.get(f"runs/{run_id}/bundle.zip"))
+    assert not report.ok
+    assert report.problems == ["score.json size does not match the inventory"]
