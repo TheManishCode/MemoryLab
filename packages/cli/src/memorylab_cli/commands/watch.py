@@ -39,12 +39,24 @@ class Watcher:
         seq = int(e.get("seq", 0))
         if seq <= self.last_seq:
             return                                                        # a resume may repeat events
+        self._report_gap(seq)
         self.last_seq = seq
         if self.app.out.as_json:
             print(json.dumps(e, sort_keys=True), flush=True)
         else:
             self.app.out.line(format_event(e))
         self._remember_final(e)
+
+    def _report_gap(self, seq: int) -> None:
+        """Say so when the stream picks up past the last event shown: a hole in a log must not pass silently. The
+        first event of a --from-now tail is not a hole, so nothing is reported before the first event."""
+        if self.last_seq == 0:
+            return
+        missing = seq - self.last_seq - 1
+        if missing == 1:
+            self.app.out.note(f"event {self.last_seq + 1} was not delivered")
+        elif missing > 1:
+            self.app.out.note(f"events {self.last_seq + 1}..{seq - 1} were not delivered")
 
     def _remember_final(self, e: dict[str, Any]) -> None:
         if e.get("type") == "run.state" and e.get("data", {}).get("state") in FINAL:

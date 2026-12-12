@@ -144,6 +144,21 @@ def test_watch_does_not_repeat_events_the_server_sends_again_on_resume(monkeypat
     assert [line.split()[0] for line in out.lines] == ["1", "2"], "a replayed event is not shown twice"
 
 
+def test_watch_says_which_events_a_reconnect_could_not_recover(monkeypatch: pytest.MonkeyPatch) -> None:
+    gap = [EVENTS[0], {"seq": 4, "step": 2, "type": "obs", "data": {"score": 2}},
+           {"seq": 5, "step": 2, "type": "run.state", "data": {"state": "completed"}}]
+    api, out = _Api(gap), _Out()
+    sleeps: list[float] = []
+    _sessions(monkeypatch, [
+        [{"t": "event", **gap[0]}, WebSocketException("connection reset")],
+        [{"t": "event", **gap[1]}, {"t": "event", **gap[2]}],
+    ])
+
+    assert Watcher(_app(api, out, sleeps.append), "r", sleep=sleeps.append).run(poll_only=False, from_start=True) == 0
+    assert [line.split()[0] for line in out.lines] == ["1", "4", "5"]
+    assert "events 2..3 were not delivered" in out.notes, "a hole in the stream must not pass silently"
+
+
 def test_watch_falls_back_to_polling_after_repeated_stream_failures(monkeypatch: pytest.MonkeyPatch) -> None:
     api, out = _Api(EVENTS), _Out()
     sleeps: list[float] = []
