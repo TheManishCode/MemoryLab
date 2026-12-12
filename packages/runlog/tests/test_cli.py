@@ -84,3 +84,18 @@ def test_fork_can_be_verified_but_not_reexecuted_from_the_default_start(
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is False and "reexecution" not in report
     assert "parent checkpoint" in report["problems"][0]
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_cli_can_verify_the_export_digest(game_bundle, store, tmp_path, capsys, matches) -> None:  # type: ignore[no-untyped-def]
+    run_id, _, _, _ = produce_run(game_bundle, store, script=[step(press("Right"))])
+    export = build_export(store, run_id)
+    bundle = tmp_path / "run.zip"
+    bundle.write_bytes(store.get(f"runs/{run_id}/bundle.zip"))
+    digest = export.sha256 if matches else "0" * 64
+    assert main(["verify", str(bundle), "--sha256", digest]) == (0 if matches else 1)
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is matches
+    if not matches:
+        assert report["problems"] == ["archive SHA-256 does not match the expected digest"]
+        assert report["summary"] == {}

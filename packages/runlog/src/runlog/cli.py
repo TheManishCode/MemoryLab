@@ -1,8 +1,10 @@
 """`python -m runlog verify bundle.zip [--game DIR]`: check an export bundle offline."""
 
 import argparse
+import hashlib
 import io
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -12,7 +14,7 @@ from labharness.bundle import GameBundle, load_bundle
 from labharness.constants import semantics_sha256
 from labharness.errors import BundleError
 
-from .bundle import verify_bundle
+from .bundle import BundleReport, verify_bundle
 from .events import parse_line
 from .replay import reexecute
 
@@ -46,12 +48,19 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("verify", help="verify an export bundle")
     v.add_argument("bundle")
+    v.add_argument("--sha256", help="expected SHA-256 of the ZIP, from a trusted source")
     v.add_argument(
         "--game", help="game bundle directory: also re-execute the run and compare every step"
     )
     args = parser.parse_args(argv)
+    expected = args.sha256
+    if expected is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+        v.error("--sha256 must be 64 hexadecimal characters")
     blob = Path(args.bundle).read_bytes()
-    report = verify_bundle(blob)
+    if expected is not None and hashlib.sha256(blob).hexdigest() != expected.lower():
+        report = BundleReport(False, ["archive SHA-256 does not match the expected digest"])
+    else:
+        report = verify_bundle(blob)
     out: dict[str, object] = {"problems": report.problems, "summary": report.summary}
     if args.game and report.ok:
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
