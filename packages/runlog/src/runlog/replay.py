@@ -146,8 +146,15 @@ def reexecute(events: Sequence[Event], game: GameBundle) -> dict[str, Any]:
     checked = 0
     with Session(game, Limits(max_steps=100_000, max_total_frames=10**9)) as session:
         first = session.open()
-        if not obs or obs[0].data["ram_sha256"] != first.ram_sha256:
-            mismatches.append("step 0 RAM differs from the recorded start")
+        if not obs or obs[0].step != 0:
+            mismatches.append("missing step 0 observation")
+        else:
+            if obs[0].data["ram_sha256"] != first.ram_sha256:
+                mismatches.append("step 0 RAM differs from the recorded start")
+            if obs[0].data["score"] != first.score:
+                mismatches.append("step 0: score differs")
+        if mismatches:
+            return {"steps_checked": 0, "mismatches": mismatches, "score": first.score, "ok": False}
         for e in obs[1:]:
             executed: list[dict[str, Any]] = []
             try:

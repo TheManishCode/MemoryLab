@@ -287,3 +287,23 @@ def test_verification_checks_log_belongs_to_exported_run(finished, store, monkey
     report = verify_bundle(store.get(f"runs/{run_id}/bundle.zip"))
     assert not report.ok
     assert report.problems == ["event log run ID does not match the bundle"]
+
+
+def test_reexecution_checks_the_initial_score(finished, game_bundle) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    _, _, _, events = finished
+    initial = next(e for e in events if e.type == "obs")
+    assert initial.step == 0
+    revised = [replace(e, data={**e.data, "score": e.data["score"] + 1}) if e == initial else e for e in events]
+    result = reexecute(revised, game_bundle)
+    assert result["ok"] is False
+    assert result["mismatches"] == ["step 0: score differs"]
+
+
+def test_reexecution_names_a_missing_initial_observation(finished, game_bundle) -> None:  # type: ignore[no-untyped-def]
+    _, _, _, events = finished
+    result = reexecute([e for e in events if not (e.type == "obs" and e.step == 0)], game_bundle)
+    assert result["ok"] is False
+    assert result["steps_checked"] == 0
+    assert result["mismatches"] == ["missing step 0 observation"]
