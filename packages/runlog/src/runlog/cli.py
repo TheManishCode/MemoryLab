@@ -27,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
         rex = reexecute(events, load_bundle(args.game))
         out["reexecution"] = rex
         report.ok = rex["ok"]
+        out["ok"] = report.ok
     json.dump(out, sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write("\n")
     return 0 if report.ok else 1
