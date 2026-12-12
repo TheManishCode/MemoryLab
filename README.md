@@ -55,6 +55,20 @@ export MEMORYLAB_API_URL=http://127.0.0.1:8000 MEMORYLAB_AUTH_URL=http://127.0.0
 .venv/bin/memorylab --help
 ```
 
+### Try a replay without an account
+
+From the clone, run `uv sync --locked --package runlog`, then:
+
+```bash
+.venv/bin/python -m runlog demo --game packages/games/fixture --out demo.zip
+.venv/bin/python -m runlog verify demo.zip --game packages/games/fixture
+```
+
+This records two scripted turns in the bundled game and verifies the result by
+running the actions again. It needs no service or API key and is not a model
+benchmark. The demo command prints the ZIP's SHA-256 and will not overwrite an
+existing file.
+
 ### Verify a downloaded run
 
 `memorylab runs export <run-id>` prints the archive's checked SHA-256. Use that

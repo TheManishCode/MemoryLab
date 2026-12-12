@@ -12,9 +12,10 @@ from typing import Any
 
 from labharness.bundle import GameBundle, load_bundle
 from labharness.constants import semantics_sha256
-from labharness.errors import BundleError
+from labharness.errors import BundleError, HarnessError
 
 from .bundle import BundleReport, verify_bundle
+from .demo import make_demo
 from .events import parse_line
 from .replay import reexecute
 
@@ -52,7 +53,20 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument(
         "--game", help="game bundle directory: also re-execute the run and compare every step"
     )
+    demo = sub.add_parser("demo", help="create a scripted export without a server or provider key")
+    demo.add_argument(
+        "--game", type=Path, required=True, help="bundled MemoryLab fixture directory"
+    )
+    demo.add_argument("--out", type=Path, required=True, help="new ZIP file to write")
     args = parser.parse_args(argv)
+    if args.cmd == "demo":
+        try:
+            result = make_demo(args.game, args.out)
+        except (OSError, HarnessError, ValueError) as exc:
+            print(f"could not create demo: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(result, sort_keys=True))
+        return 0
     expected = args.sha256
     if expected is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
         v.error("--sha256 must be 64 hexadecimal characters")

@@ -105,3 +105,18 @@ def test_cli_reports_an_unreadable_export_as_json(tmp_path, capsys) -> None:  # 
     assert main(["verify", str(tmp_path / "missing.zip")]) == 1
     report = json.loads(capsys.readouterr().out)
     assert report == {"ok": False, "problems": ["could not read the export bundle"], "summary": {}}
+
+
+def test_demo_generates_an_export_that_replays_offline(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    export = tmp_path / "demo.zip"
+    assert main(["demo", "--game", str(game), "--out", str(export)]) == 0
+    created = json.loads(capsys.readouterr().out)
+    assert created["provider"] == "scripted"
+    assert main(["verify", str(export), "--game", str(game), "--sha256", created["sha256"]]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True and report["summary"]["progress_score"] >= 1
+    assert report["reexecution"]["steps_checked"] == 2
+    before = export.read_bytes()
+    assert main(["demo", "--game", str(game), "--out", str(export)]) == 1
+    assert export.read_bytes() == before
