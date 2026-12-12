@@ -46,7 +46,7 @@ export function derive(events: readonly RunEvent[], at?: number): Derived {
     } else if (e.type === "obs") {
       d.lastObsStep = e.step;
       if (typeof e.data.score === "number") d.score = e.data.score;
-    } else if (e.type === "model.call" && typeof e.data.tokens_total === "number") {
+    } else if ((e.type === "model.call" || e.type === "dream.call") && typeof e.data.tokens_total === "number") {
       d.tokens = e.data.tokens_total;
     } else if (e.type === "session.boundary") {
       d.boundaries.push(e.step);

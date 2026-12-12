@@ -36,6 +36,17 @@ describe("derive", () => {
     expect(d.boundaries).toEqual([]);
     expect(derive(log(), 0).state).toBe("running");
   });
+  it("includes memory consolidation in the cumulative token budget", () => {
+    const events = [
+      ev("model.call", 1, { tokens_total: 100 }),
+      ev("model.call", 2, { tokens_total: 200 }),
+      ev("dream.call", 2, { dream_tokens: 40, tokens_total: 240 }),
+      ev("run.state", 2, { state: "capped", reason: "tokens" }),
+    ];
+    expect(derive(events, 1).tokens).toBe(100);
+    expect(derive(events, 2).tokens).toBe(240);
+    expect(derive(events).tokens).toBe(240);
+  });
   it("is empty for an empty log", () => {
     expect(derive([])).toMatchObject({ state: null, step: 0, score: 0, lastObsStep: null, ended: false, wallS: null });
   });

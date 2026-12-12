@@ -312,6 +312,23 @@ def test_compare_aligns_series_on_one_step_axis(env: Env) -> None:
     assert {s["run_id"]: s["values"] for s in tokens["series"]} == {a: [100, 100, 300, 300, 500], b: [None, 1000, 1000, 3000, 3000]}
 
 
+def test_compare_counts_memory_consolidation_tokens_at_the_same_step(env: Env) -> None:
+    owner, game = env.user(), env.game()
+    run = arm(env, owner, game)
+    writer = EventLogWriter(env.store, run)
+    writer.append([
+        ("model.call", 1, {"tokens_total": 100}),
+        ("model.call", 2, {"tokens_total": 200}),
+        ("dream.call", 2, {"dream_tokens": 40, "tokens_total": 240}),
+    ])
+    eid = post_ok(env, owner, [run])
+    result = get(env, owner, eid, "/compare?metric=tokens")
+    assert result.status_code == 200
+    assert result.json() == {
+        "metric": "tokens", "steps": [1, 2], "series": [{"run_id": run, "values": [100.0, 240.0]}],
+    }
+
+
 def test_compare_with_runs_that_have_no_events_is_empty_not_an_error(env: Env) -> None:
     owner, game = env.user(), env.game()
     eid = post_ok(env, owner, [arm(env, owner, game), arm(env, owner, game, "none@1")])

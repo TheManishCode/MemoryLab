@@ -952,7 +952,8 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
                     break
                 if metric == "score" and e.type == "obs" and isinstance(e.data.get("score"), int | float):
                     points[e.step] = float(e.data["score"])
-                elif metric == "tokens" and e.type == "model.call" and isinstance(e.data.get("tokens_total"), int | float):
+                elif (metric == "tokens" and e.type in ("model.call", "dream.call")
+                      and isinstance(e.data.get("tokens_total"), int | float)):
                     points[e.step] = float(e.data["tokens_total"])
             per_run[rid] = points
         axis = sorted({step for pts in per_run.values() for step in pts})
