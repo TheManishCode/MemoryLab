@@ -6,6 +6,7 @@ import pickle
 import stat
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import click
@@ -14,6 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 from memorylab_cli.api import Api
+from memorylab_cli.commands.account import _retry_delay, delete_account_when_runs_stop
 from memorylab_cli.commands.runs import MAX_PRESET_TEXT_CHARS, _read_preset_text, _write_atomic
 from memorylab_cli.config import Config, from_env
 from memorylab_cli.errors import CliError
@@ -433,3 +435,50 @@ def test_a_preset_text_file_that_vanished_says_so(tmp_path: Path) -> None:
     with pytest.raises(CliError) as raised:
         _read_preset_text(str(tmp_path / "gone.txt"))
     assert raised.value.code == "config" and "gone.txt" in raised.value.title
+
+
+@pytest.mark.parametrize("header,expected", [("2", 2.0), ("0", 1.0), ("99", 5.0), (None, 5.0),
+                                             ("Wed, 21 Oct 2026 07:28:00 GMT", 5.0), ("", 5.0)])
+def test_a_retry_after_that_is_not_a_number_still_gives_a_wait(header: str | None, expected: float) -> None:
+    assert _retry_delay(header) == expected, "an HTTP-date or junk value must not stop the retry"
+
+
+class _Stubborn:
+    """An API that answers runs_still_active a fixed number of times, then deletes."""
+
+    def __init__(self, failures: int, retry_after: str | None) -> None:
+        self.failures, self.retry_after, self.calls = failures, retry_after, 0
+
+    def delete(self, path: str, body: dict[str, str]) -> None:
+        assert path == "/me" and body == {"confirm": "DELETE"}
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise CliError("runs_still_active", "your runs are still stopping", 409, self.retry_after)
+
+
+class _Notes:
+    def __init__(self) -> None:
+        self.notes: list[str] = []
+
+    def note(self, text: str) -> None:
+        self.notes.append(text)
+
+
+def test_deleting_an_account_waits_for_stopping_runs_and_then_deletes() -> None:
+    api, out, slept = _Stubborn(2, "Wed, 21 Oct 2026 07:28:00 GMT"), _Notes(), []
+    app = SimpleNamespace(api=api, out=out)
+
+    delete_account_when_runs_stop(app, sleep=slept.append, now=lambda: 0.0)
+    assert api.calls == 3, "it keeps asking while the runs are stopping"
+    assert slept == [5.0, 5.0], "a date-shaped Retry-After falls back to the default wait"
+    assert len(out.notes) == 2
+
+
+def test_deleting_an_account_gives_up_after_a_minute() -> None:
+    api, out, clock = _Stubborn(99, "5"), _Notes(), [0.0]
+    app = SimpleNamespace(api=api, out=out)
+
+    with pytest.raises(CliError) as raised:
+        delete_account_when_runs_stop(app, sleep=lambda s: clock.__setitem__(0, clock[0] + s), now=lambda: clock[0])
+    assert raised.value.code == "runs_still_active", "a run that never stops is reported, not retried forever"
+    assert 10 <= api.calls <= 20

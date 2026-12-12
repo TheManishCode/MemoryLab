@@ -3,11 +3,41 @@
 import os
 import sys
 import time
+from collections.abc import Callable
 
 import click
 
-from ..app import build, json_option
+from ..app import App, build, json_option
 from ..errors import CliError
+
+RETRY_AFTER_MIN_S = 1.0
+RETRY_AFTER_MAX_S = 5.0
+DELETE_DEADLINE_S = 60.0
+
+
+def _retry_delay(header: str | None) -> float:
+    """How long to wait before asking again. Retry-After is usually seconds, but the header also allows an HTTP date,
+    and a value we cannot read must not turn a retry into a crash."""
+    try:
+        wait = float(header) if header else RETRY_AFTER_MAX_S
+    except ValueError:
+        wait = RETRY_AFTER_MAX_S
+    return min(RETRY_AFTER_MAX_S, max(RETRY_AFTER_MIN_S, wait))
+
+
+def delete_account_when_runs_stop(app: App, *, sleep: Callable[[float], None] = time.sleep,
+                                  now: Callable[[], float] = time.monotonic) -> None:
+    """Delete the account, waiting while the API says runs are still stopping. Gives up at the deadline."""
+    deadline = now() + DELETE_DEADLINE_S
+    while True:
+        try:
+            app.api.delete("/me", {"confirm": "DELETE"})
+            return
+        except CliError as exc:
+            if exc.code != "runs_still_active" or now() > deadline:
+                raise
+            app.out.note("your runs are still stopping; retrying…")
+            sleep(_retry_delay(exc.retry_after))
 
 
 def _password(prompt: str, from_stdin: bool, confirm: bool = False) -> str:
@@ -99,15 +129,6 @@ def delete_account(confirm: str | None, as_json: bool) -> None:
         confirm = click.prompt("This cannot be undone. Type DELETE to confirm", err=True)
     if confirm != "DELETE":
         raise CliError("validation_failed", "not confirmed: nothing was deleted")
-    deadline = time.monotonic() + 60
-    while True:
-        try:
-            app.api.delete("/me", {"confirm": "DELETE"})
-            break
-        except CliError as exc:
-            if exc.code != "runs_still_active" or time.monotonic() > deadline:
-                raise
-            app.out.note("your runs are still stopping; retrying…")
-            time.sleep(min(5.0, max(1.0, float(exc.retry_after or 5))))
+    delete_account_when_runs_stop(app)
     app.api.store.clear()
     app.out.data({"deleted": True}, lambda: app.out.line("account deleted"))
