@@ -6,6 +6,23 @@ export class ApiProblem extends Error {
   }
 }
 
+// RFC 9110 §10.2.3: Retry-After is delay-seconds or an HTTP-date.
+function retryAfterSeconds(headers: Headers): number | null {
+  const value = headers.get("retry-after");
+  if (!value) return null;
+  if (/^\d+$/.test(value)) {
+    const seconds = Number(value);
+    return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
+  }
+  // Parse the standard HTTP-date format, not the loose numeric strings Date.parse accepts.
+  const httpDate = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+  if (!httpDate.test(value)) return null;
+  const date = new Date(value);
+  if (date.toUTCString() !== value) return null;
+  const seconds = Math.ceil((date.getTime() - Date.now()) / 1000);
+  return seconds > 0 ? seconds : null;
+}
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = init.method ?? "GET";
   let res: Response;
@@ -30,8 +47,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   if (!res.ok) {
     const p = (json ?? {}) as { code?: string; title?: string };
-    const retry = Number(res.headers.get("retry-after"));
-    throw new ApiProblem(res.status, p.code ?? "internal", p.title ?? `Error ${res.status}`, Number.isFinite(retry) && retry > 0 ? retry : null);
+    throw new ApiProblem(res.status, p.code ?? "internal", p.title ?? `Error ${res.status}`, retryAfterSeconds(res.headers));
   }
   return (json ?? text) as T;
 }
@@ -49,7 +65,7 @@ export async function session(path: "login" | "logout" | "callback", body: unkno
   });
   if (!res.ok) {
     const p = (await res.json().catch(() => ({}))) as { code?: string; title?: string };
-    throw new ApiProblem(res.status, p.code ?? "internal", p.title ?? "Request failed", Number(res.headers.get("retry-after")) || null);
+    throw new ApiProblem(res.status, p.code ?? "internal", p.title ?? "Request failed", retryAfterSeconds(res.headers));
   }
 }
 
