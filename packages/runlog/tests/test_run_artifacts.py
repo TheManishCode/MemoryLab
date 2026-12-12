@@ -246,3 +246,44 @@ def test_event_lines_in_the_bundle_parse_back(finished, store) -> None:  # type:
     z = zipfile.ZipFile(io.BytesIO(store.get(f"runs/{run_id}/bundle.zip")))
     parsed = [parse_line(line) for line in z.read("events.jsonl").decode().splitlines()]
     assert parsed == events
+
+
+@pytest.mark.parametrize("section", ["final", "history"])
+def test_verification_checks_memory_export_against_events(finished, store, monkeypatch, section) -> None:  # type: ignore[no-untyped-def]
+    from runlog import bundle
+
+    run_id, _, _, _ = finished
+    with monkeypatch.context() as writer:
+        if section == "final":
+            writer.setattr(bundle, "memory_tree_at", lambda events: {"notes/stale.md": {"content": "old"}})
+        else:
+            writer.setattr(bundle, "memory_rows", lambda events: [])
+        build_export(store, run_id)
+
+    report = verify_bundle(store.get(f"runs/{run_id}/bundle.zip"))
+    suffix = "json" if section == "final" else "jsonl"
+    assert not report.ok
+    assert report.problems == [f"memory/{section}.{suffix} does not match the events"]
+
+
+def test_verification_checks_log_belongs_to_exported_run(finished, store, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    from runlog import bundle
+
+    run_id, _, _, events = finished
+
+    class OtherRunReader:
+        def __init__(self, store, run_id):  # type: ignore[no-untyped-def]
+            pass
+
+        def iter_events(self):  # type: ignore[no-untyped-def]
+            return iter(replace(event, run_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee") for event in events)
+
+    with monkeypatch.context() as writer:
+        writer.setattr(bundle, "EventLogReader", OtherRunReader)
+        build_export(store, run_id)
+
+    report = verify_bundle(store.get(f"runs/{run_id}/bundle.zip"))
+    assert not report.ok
+    assert report.problems == ["event log run ID does not match the bundle"]

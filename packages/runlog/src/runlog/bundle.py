@@ -57,6 +57,10 @@ def _frames(store: ObjectStore, run_id: str) -> dict[str, bytes]:
     return out
 
 
+def _memory_history_bytes(events: list[Event]) -> bytes:
+    return b"".join((canonical(row) + "\n").encode() for row in memory_rows(events))
+
+
 def build_export(store: ObjectStore, run_id: str) -> BundleInfo:
     """Build runs/{run_id}/bundle.zip for a closed run (idempotent: returns the existing one)."""
     key = f"runs/{run_id}/bundle.zip"
@@ -72,7 +76,7 @@ def build_export(store: ObjectStore, run_id: str) -> BundleInfo:
         "manifest.json": canonical_json(manifest),
         "events.jsonl": b"".join((canonical(e.to_obj()) + "\n").encode() for e in events),
         "memory/final.json": canonical_json(memory_tree_at(events)),
-        "memory/history.jsonl": b"".join((canonical(r) + "\n").encode() for r in memory_rows(events)),
+        "memory/history.jsonl": _memory_history_bytes(events),
         "score.json": canonical_json(compute_score(events)),
     }
     files.update(_frames(store, run_id))
@@ -142,11 +146,26 @@ def verify_bundle(blob: bytes) -> BundleReport:
         manifest = json.loads(zf.read("manifest.json"))
         if manifest_sha256(manifest) != meta["manifest_sha256"]:
             report.problems.append("manifest hash does not match")
+        run_id = meta["run_id"]
+        if not isinstance(run_id, str) or not run_id or manifest.get("run_id") != run_id:
+            report.problems.append("manifest run ID does not match the bundle")
+        if manifest.get("harness_version") != meta["harness_version"]:
+            report.problems.append("manifest harness version does not match the bundle")
         events = [parse_line(line) for line in zf.read("events.jsonl").decode().splitlines()]
+        if events and events[0].run_id != run_id:
+            report.problems.append("event log run ID does not match the bundle")
         report.problems += verify_log(events) + verify_detectors(events)
-        if canonical_json(compute_score(events)) != zf.read("score.json"):
-            report.problems.append("score.json does not match the events")
-        report.summary = {"run_id": meta["run_id"], "events": len(events), **compute_score(events)}
+        score = compute_score(events)
+        derived = {
+            "score.json": canonical_json(score),
+            "memory/final.json": canonical_json(memory_tree_at(events)),
+            "memory/history.jsonl": _memory_history_bytes(events),
+        }
+        for name, expected in derived.items():
+            if expected != zf.read(name):
+                report.problems.append(f"{name} does not match the events")
+        if not report.problems:
+            report.summary = {"run_id": run_id, "events": len(events), **score}
     except (EventRejected, KeyError, TypeError, ValueError, AttributeError, UnicodeDecodeError) as exc:
         # An untrusted bundle can carry malformed data: that is a verification failure, not a crash.
         report.problems.append(f"malformed bundle content ({type(exc).__name__})")
