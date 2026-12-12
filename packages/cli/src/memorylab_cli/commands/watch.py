@@ -107,7 +107,8 @@ class Watcher:
                 break
             failures += 1
             self.app.out.note(f"disconnected; resuming ({failures}/{MAX_WS_FAILURES})")
-            self.sleep(RESUME_GAP_S * failures)
+            if failures < MAX_WS_FAILURES:
+                self.sleep(RESUME_GAP_S * failures)          # no wait once polling is about to start
         if self.final is None:
             if not poll_only:
                 self.app.out.note("falling back to polling /events")
