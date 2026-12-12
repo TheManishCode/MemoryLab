@@ -139,7 +139,5 @@ class Watcher:
 
 
 def watch_run(app: App, run_id: str, *, poll: bool = False, from_start: bool = True) -> int:
-    try:
-        return Watcher(app, run_id).run(poll_only=poll, from_start=from_start)
-    except KeyboardInterrupt:
-        raise CliError("generic", "interrupted") from None
+    """Ctrl-C is left to the entry point, which exits 130 like every other command instead of reporting an error."""
+    return Watcher(app, run_id).run(poll_only=poll, from_start=from_start)

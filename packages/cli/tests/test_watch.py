@@ -8,7 +8,7 @@ from websockets.exceptions import WebSocketException
 
 from memorylab_cli.app import App
 from memorylab_cli.commands import watch as watch_module
-from memorylab_cli.commands.watch import Watcher
+from memorylab_cli.commands.watch import Watcher, watch_run
 from memorylab_cli.errors import CliError
 from memorylab_cli.exitcodes import EXIT_CODES
 
@@ -214,3 +214,15 @@ def test_watch_surfaces_a_ticket_error_that_is_not_a_network_fault(monkeypatch: 
     with pytest.raises(CliError) as raised:
         Watcher(_app(api, out, lambda _: None), "r").run(poll_only=False, from_start=True)
     assert raised.value.code == "not_found", "a missing run is reported, not retried"
+
+
+def test_a_watch_interrupted_by_the_user_keeps_the_usual_interrupt_exit() -> None:
+    def interrupt(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    api = SimpleNamespace(get=interrupt, post=interrupt, store=SimpleNamespace(load=lambda: None))
+    app = cast(App, SimpleNamespace(api=api, out=_Out(),
+                                    cfg=SimpleNamespace(ws_base="ws://api.test", web_url="http://web.test")))
+
+    with pytest.raises(KeyboardInterrupt):
+        watch_run(app, "r")
