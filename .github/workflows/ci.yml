@@ -44,6 +44,8 @@ jobs:
         run: uv sync --frozen --all-packages --all-groups
       - name: Lint, type check and test every package (make lint test)
         run: make lint test
+      - name: Exercise the offline replay demo from the CLI
+        run: make replay-smoke
       - name: Stop the stack
         if: always()
         run: supabase stop --workdir infra --no-backup
