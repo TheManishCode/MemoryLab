@@ -44,6 +44,9 @@ class Watcher:
             print(json.dumps(e, sort_keys=True), flush=True)
         else:
             self.app.out.line(format_event(e))
+        self._remember_final(e)
+
+    def _remember_final(self, e: dict[str, Any]) -> None:
         if e.get("type") == "run.state" and e.get("data", {}).get("state") in FINAL:
             self.final = str(e["data"]["state"])
 
@@ -92,6 +95,10 @@ class Watcher:
                                     auth=self.app.api.store.load() is not None)
             while page["events"]:
                 self.last_seq = page["events"][-1]["seq"]
+                for event in page["events"]:
+                    self._remember_final(event)
+                if self.final is not None:
+                    return FINAL[self.final]
                 page = self.app.api.get(f"/runs/{self.run_id}/events", params={"after_seq": self.last_seq, "limit": 1000},
                                         auth=self.app.api.store.load() is not None)
         failures = 0
