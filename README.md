@@ -55,6 +55,20 @@ export MEMORYLAB_API_URL=http://127.0.0.1:8000 MEMORYLAB_AUTH_URL=http://127.0.0
 .venv/bin/memorylab --help
 ```
 
+### Verify a downloaded run
+
+`memorylab runs export <run-id>` prints the archive's checked SHA-256. Use that
+value from a trusted source to verify another copy offline:
+
+```bash
+.venv/bin/python -m runlog verify run.zip --sha256 "$EXPECTED_SHA256"
+```
+
+Without `--sha256`, verification checks internal consistency, not who produced
+the archive. Add `--game packages/games/fixture` to re-execute a run recorded
+with that fixture. A fork's archive can be checked without `--game`, but this
+command cannot reconstruct its parent checkpoint.
+
 ## CI and supply chain
 
 Every pull request and push to `main` runs three workflows; none needs a repository secret.

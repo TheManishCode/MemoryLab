@@ -56,13 +56,18 @@ def main(argv: list[str] | None = None) -> int:
     expected = args.sha256
     if expected is not None and not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
         v.error("--sha256 must be 64 hexadecimal characters")
-    blob = Path(args.bundle).read_bytes()
-    if expected is not None and hashlib.sha256(blob).hexdigest() != expected.lower():
+    try:
+        blob = Path(args.bundle).read_bytes()
+    except OSError:
+        blob = None
+    if blob is None:
+        report = BundleReport(False, ["could not read the export bundle"])
+    elif expected is not None and hashlib.sha256(blob).hexdigest() != expected.lower():
         report = BundleReport(False, ["archive SHA-256 does not match the expected digest"])
     else:
         report = verify_bundle(blob)
     out: dict[str, object] = {"problems": report.problems, "summary": report.summary}
-    if args.game and report.ok:
+    if args.game and blob is not None and report.ok:
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
             events = [

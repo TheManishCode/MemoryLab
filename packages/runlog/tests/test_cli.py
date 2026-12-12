@@ -99,3 +99,9 @@ def test_cli_can_verify_the_export_digest(game_bundle, store, tmp_path, capsys, 
     if not matches:
         assert report["problems"] == ["archive SHA-256 does not match the expected digest"]
         assert report["summary"] == {}
+
+
+def test_cli_reports_an_unreadable_export_as_json(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert main(["verify", str(tmp_path / "missing.zip")]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report == {"ok": False, "problems": ["could not read the export bundle"], "summary": {}}
