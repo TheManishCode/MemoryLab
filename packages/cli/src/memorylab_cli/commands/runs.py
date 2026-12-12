@@ -216,6 +216,22 @@ def runs_watch(run_id: str, poll: bool, from_start: bool, as_json: bool) -> None
     raise SystemExit(watch_run(app, run_id, poll=poll, from_start=from_start))
 
 
+def _all_events(app: App, run_id: str, *, after_seq: int = 0, limit: int = 1000) -> list[dict[str, Any]]:
+    """Every event of a run, page by page. A cursor that stops moving ends the command with an error instead of a
+    client that asks for the same page forever."""
+    events: list[dict[str, Any]] = []
+    while True:
+        page = app.api.get(f"/runs/{run_id}/events", params={"after_seq": after_seq, "limit": limit},
+                           auth=_has_session(app))
+        events += page["events"]
+        if not page["events"]:
+            return events
+        nxt = int(page["next_after_seq"])
+        if nxt <= after_seq:
+            raise CliError("internal", f"the event log did not advance past {after_seq}")
+        after_seq = nxt
+
+
 @runs.command("events")
 @click.argument("run_id")
 @click.option("--after-seq", type=click.IntRange(min=0), default=0)
@@ -225,13 +241,12 @@ def runs_watch(run_id: str, poll: bool, from_start: bool, as_json: bool) -> None
 def runs_events(run_id: str, after_seq: int, limit: int, all_pages: bool, as_json: bool) -> None:
     """The run's event log."""
     app = build(as_json)
-    events: list[dict[str, Any]] = []
-    while True:
-        page = app.api.get(f"/runs/{run_id}/events", params={"after_seq": after_seq, "limit": limit}, auth=_has_session(app))
-        events += page["events"]
-        if not all_pages or not page["events"]:
-            break
-        after_seq = page["next_after_seq"]
+    if all_pages:
+        events = _all_events(app, run_id, after_seq=after_seq, limit=limit)
+    else:
+        page = app.api.get(f"/runs/{run_id}/events", params={"after_seq": after_seq, "limit": limit},
+                           auth=_has_session(app))
+        events = page["events"]
     def human() -> None:
         for e in events:
             app.out.line(f"{e['seq']:>6} step {e['step']:>5} {e['type']:<14} {json.dumps(e['data'], sort_keys=True)[:200]}")
@@ -246,15 +261,7 @@ def runs_events(run_id: str, after_seq: int, limit: int, all_pages: bool, as_jso
 def runs_dream(run_id: str, at_step: int | None, as_json: bool) -> None:
     """What the dream job changed between sessions, before and after, side by side."""
     app = build(as_json)
-    events: list[dict[str, Any]] = []
-    after = 0
-    while True:
-        page = app.api.get(f"/runs/{run_id}/events", params={"after_seq": after, "limit": 1000}, auth=_has_session(app))
-        events += page["events"]
-        if len(page["events"]) < 1000:
-            break
-        after = page["next_after_seq"]
-    changes = dream_changes(events, at_step)
+    changes = dream_changes(_all_events(app, run_id), at_step)
 
     def human() -> None:
         if not changes:

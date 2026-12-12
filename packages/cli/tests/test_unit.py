@@ -16,7 +16,7 @@ from click.testing import CliRunner
 
 from memorylab_cli.api import Api
 from memorylab_cli.commands.account import _retry_delay, delete_account_when_runs_stop
-from memorylab_cli.commands.runs import MAX_PRESET_TEXT_CHARS, _read_preset_text, _write_atomic
+from memorylab_cli.commands.runs import MAX_PRESET_TEXT_CHARS, _all_events, _read_preset_text, _write_atomic
 from memorylab_cli.config import Config, from_env
 from memorylab_cli.errors import CliError
 from memorylab_cli.exitcodes import EXIT_CODES, exit_code_for
@@ -482,3 +482,42 @@ def test_deleting_an_account_gives_up_after_a_minute() -> None:
         delete_account_when_runs_stop(app, sleep=lambda s: clock.__setitem__(0, clock[0] + s), now=lambda: clock[0])
     assert raised.value.code == "runs_still_active", "a run that never stops is reported, not retried forever"
     assert 10 <= api.calls <= 20
+
+
+class _Paged:
+    """An API whose event log is served page by page, with a cursor the test controls."""
+
+    def __init__(self, pages: list[dict[str, Any]]) -> None:
+        self.pages, self.asked = list(pages), []
+
+    def get(self, path: str, *, params: dict[str, int], auth: bool) -> dict[str, Any]:
+        self.asked.append(params["after_seq"])
+        return self.pages.pop(0)
+
+    @property
+    def store(self) -> Any:
+        return SimpleNamespace(load=lambda: None)
+
+
+def _event(seq: int) -> dict[str, Any]:
+    return {"seq": seq, "step": 1, "type": "obs", "data": {}}
+
+
+def test_the_whole_event_log_is_read_page_by_page() -> None:
+    api = _Paged([{"events": [_event(1), _event(2)], "next_after_seq": 2},
+                  {"events": [_event(3)], "next_after_seq": 3},
+                  {"events": [], "next_after_seq": 3}])
+    app = SimpleNamespace(api=api, out=SimpleNamespace())
+
+    assert [e["seq"] for e in _all_events(app, "r")] == [1, 2, 3]
+    assert api.asked == [0, 2, 3], "each request continues after the last event it saw"
+
+
+def test_a_log_that_stops_advancing_is_reported_not_asked_for_again() -> None:
+    api = _Paged([{"events": [_event(1)], "next_after_seq": 0}])
+    app = SimpleNamespace(api=api, out=SimpleNamespace())
+
+    with pytest.raises(CliError) as raised:
+        _all_events(app, "r")
+    assert raised.value.code == "internal" and "did not advance" in raised.value.title
+    assert api.asked == [0], "it asks once and stops instead of looping forever"
