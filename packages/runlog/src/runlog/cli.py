@@ -15,6 +15,7 @@ from labharness.constants import semantics_sha256
 from labharness.errors import BundleError, HarnessError
 
 from .bundle import BundleReport, verify_bundle
+from .compare_demo import DemoComparisonError, compare_demos
 from .demo import make_demo
 from .events import parse_line
 from .replay import reexecute
@@ -61,7 +62,21 @@ def main(argv: list[str] | None = None) -> int:
     demo.add_argument(
         "--no-memory", action="store_true", help="run the same script with memory disabled"
     )
+    compare = sub.add_parser("compare-demo", help="compare memory behaviour in two scripted demos")
+    compare.add_argument("first", type=Path)
+    compare.add_argument("second", type=Path)
     args = parser.parse_args(argv)
+    if args.cmd == "compare-demo":
+        try:
+            comparison = compare_demos(args.first, args.second)
+        except OSError:
+            comparison = {"ok": False, "problems": ["could not read both demo archives"]}
+        except DemoComparisonError as exc:
+            comparison = {"ok": False, "problems": [str(exc)]}
+        except KeyError, TypeError, AttributeError, zipfile.BadZipFile:
+            comparison = {"ok": False, "problems": ["malformed demo archive"]}
+        print(json.dumps(comparison, indent=1, sort_keys=True))
+        return 0 if comparison["ok"] else 1
     if args.cmd == "demo":
         try:
             result = make_demo(args.game, args.out, memory_enabled=not args.no_memory)

@@ -75,7 +75,16 @@ To see what the memory switch changes, run the same demo with `--no-memory`
 and a different output path. Its archive has no memory history and records
 both memory calls as rejected. Both scripts make the same game moves and can
 reach the same score. This checks the memory feature; it does not measure
-whether memory helps a model play better.
+whether memory helps a model play better. To see the two verified summaries
+side by side, use:
+
+```bash
+.venv/bin/python -m runlog demo --game packages/games/fixture --out no-memory.zip --no-memory
+.venv/bin/python -m runlog compare-demo demo.zip no-memory.zip
+```
+
+The comparison requires one archive from each mode and the same game, settings
+and game actions. It reports reads, writes, rejections and score for each.
 
 ### Verify a downloaded run
 

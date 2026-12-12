@@ -154,3 +154,21 @@ def test_demo_without_memory_keeps_the_same_script_and_rejects_memory_calls(
     report = json.loads(capsys.readouterr().out)
     assert report["summary"]["progress_score"] == 1
     assert report["reexecution"]["steps_checked"] == 2
+
+
+def test_compare_scripted_demos_reports_memory_not_model_performance(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    enabled, disabled = tmp_path / "with.zip", tmp_path / "without.zip"
+    for path, args in ((enabled, []), (disabled, ["--no-memory"])):
+        assert main(["demo", "--game", str(game), "--out", str(path), *args]) == 0
+    capsys.readouterr()
+    assert main(["compare-demo", str(disabled), str(enabled)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["kind"] == "scripted_demo"
+    assert report["memory_enabled"] == {"writes": 1, "reads": 1, "rejections": 0, "score": 1}
+    assert report["memory_disabled"] == {"writes": 0, "reads": 0, "rejections": 2, "score": 1}
+    assert main(["compare-demo", str(enabled), str(enabled)]) == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+    disabled.write_bytes(b"not a zip")
+    assert main(["compare-demo", str(enabled), str(disabled)]) == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
