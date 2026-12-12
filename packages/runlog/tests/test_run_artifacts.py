@@ -348,3 +348,20 @@ def test_export_verification_requires_a_terminal_lifecycle_state(finished, store
     report = verify_bundle(store.get(f"runs/{run_id}/bundle.zip"))
     assert not report.ok
     assert report.problems == ["event log does not end in a terminal run state"]
+
+
+def test_bundle_reports_an_archive_read_failure(finished, store, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    run_id, _, _, _ = finished
+    build_export(store, run_id)
+    blob = store.get(f"runs/{run_id}/bundle.zip")
+    read = zipfile.ZipFile.read
+
+    def failing_read(archive, name, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if name == "bundle.json":
+            raise zipfile.BadZipFile("read failed")
+        return read(archive, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "read", failing_read)
+    report = verify_bundle(blob)
+    assert not report.ok and report.summary == {}
+    assert report.problems == ["could not read the export archive"]

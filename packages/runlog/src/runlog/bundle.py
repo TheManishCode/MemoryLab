@@ -10,6 +10,7 @@ import io
 import json
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -116,9 +117,24 @@ def verify_bundle(blob: bytes) -> BundleReport:
         return report
 
     try:
-        zf = zipfile.ZipFile(io.BytesIO(blob))
+        archive = zipfile.ZipFile(io.BytesIO(blob))
     except zipfile.BadZipFile:
         return fail("not a zip file")
+    try:
+        with archive:
+            return _verify_archive(archive, report)
+    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError, zlib.error):
+        return fail("could not read the export archive")
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        return fail(f"malformed bundle metadata ({type(exc).__name__})")
+
+
+def _verify_archive(zf: zipfile.ZipFile, report: BundleReport) -> BundleReport:
+    def fail(msg: str) -> BundleReport:
+        report.ok = False
+        report.problems.append(msg)
+        return report
+
     infos = zf.infolist()
     names = [i.filename for i in infos]
     if len(set(names)) != len(names):
