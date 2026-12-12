@@ -62,3 +62,25 @@ def test_cli_refuses_a_different_game_before_replay(
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is False
     assert report["problems"] and "does not match" in report["problems"][0]
+
+
+def test_fork_can_be_verified_but_not_reexecuted_from_the_default_start(
+    game_bundle, store, tmp_path, capsys, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    parent_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    run_id, _, _, _ = produce_run(
+        game_bundle,
+        store,
+        extra_event=("fork.start", 0, {"parent_run_id": parent_id, "parent_step": 2}),
+    )
+    build_export(store, run_id)
+    bundle = tmp_path / "fork.zip"
+    bundle.write_bytes(store.get(f"runs/{run_id}/bundle.zip"))
+    assert main(["verify", str(bundle)]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    monkeypatch.setattr("runlog.cli.load_bundle", lambda path: game_bundle)
+    monkeypatch.setattr("runlog.cli.reexecute", lambda *args: pytest.fail("fork is not replayable"))
+    assert main(["verify", str(bundle), "--game", "unused"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is False and "reexecution" not in report
+    assert "parent checkpoint" in report["problems"][0]

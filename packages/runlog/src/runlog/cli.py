@@ -56,20 +56,26 @@ def main(argv: list[str] | None = None) -> int:
     if args.game and report.ok:
         with zipfile.ZipFile(io.BytesIO(blob)) as archive:
             manifest = json.loads(archive.read("manifest.json"))
-            try:
-                game = load_bundle(args.game)
-            except BundleError, OSError:
-                report.problems.append("could not load the supplied game bundle")
+            events = [
+                parse_line(line) for line in archive.read("events.jsonl").decode().splitlines()
+            ]
+            if manifest.get("parent") is not None or any(
+                event.type == "fork.start" for event in events
+            ):
+                report.problems.append(
+                    "cannot re-execute a fork from the default start; its parent checkpoint is required"
+                )
             else:
-                report.problems.extend(_game_mismatches(manifest, game))
-                if not report.problems:
-                    events = [
-                        parse_line(line)
-                        for line in archive.read("events.jsonl").decode().splitlines()
-                    ]
-                    rex = reexecute(events, game)
-                    out["reexecution"] = rex
-                    report.ok = rex["ok"]
+                try:
+                    game = load_bundle(args.game)
+                except BundleError, OSError:
+                    report.problems.append("could not load the supplied game bundle")
+                else:
+                    report.problems.extend(_game_mismatches(manifest, game))
+                    if not report.problems:
+                        rex = reexecute(events, game)
+                        out["reexecution"] = rex
+                        report.ok = rex["ok"]
     report.ok = report.ok and not report.problems
     out["ok"] = report.ok
     json.dump(out, sys.stdout, indent=1, sort_keys=True)
