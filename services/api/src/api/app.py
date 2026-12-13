@@ -16,6 +16,7 @@ import uuid
 import zipfile
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Path, Query, Request, Response, WebSocket
@@ -33,6 +34,7 @@ from runlog.lifecycle import FINAL
 from runlog.redaction import ScrubFilter, scan_bytes
 from runlog.store import NotFound as StoreNotFound
 from runlog.store import ObjectStore
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .accounts_client import AccountsClient, AccountsError
 from .auth import AuthGateway, JwtVerifier, SessionChecker, Unauthenticated, User
@@ -210,6 +212,10 @@ def _ip_hash(ip: str, salt: bytes) -> str:
     return hashlib.sha256(salt + ip.encode()).hexdigest()[:32]
 
 
+# The statuses Starlette raises before any route runs (a wrong path, a wrong method), given the code and title the
+# rest of the API uses. Anything else falls back to the status's own reason phrase.
+_ROUTING_ERRORS = {404: ("not_found", "Not found"), 405: ("method_not_allowed", "Method not allowed")}
+
 RUN_COLS = ("id, owner_id, title, status, visibility, game, parent_checkpoint_id, fork_patch, harness_version, "
             "model_id, provider, cap_steps, cap_tokens, cap_wall_s, steps, tokens, started_at, ended_at, end_reason, "
             "created_at")
@@ -302,6 +308,14 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
     @app.exception_handler(Unauthenticated)
     async def unauth(_: Request, exc: Unauthenticated) -> JSONResponse:
         return problem(401, "unauthenticated", "Unauthenticated", {"www-authenticate": "Bearer"})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        """A wrong path or a wrong method is still an API error, and the contract is problem+json with a stable
+        `code`. Without this handler Starlette's own {"detail": ...} was the one answer a client could not read a
+        code from, for the two mistakes every client makes."""
+        code, title = _ROUTING_ERRORS.get(exc.status_code, ("http_error", HTTPStatus(exc.status_code).phrase))
+        return problem(exc.status_code, code, title)
 
     @app.exception_handler(RequestValidationError)
     async def bad_input(_: Request, exc: RequestValidationError) -> JSONResponse:

@@ -40,6 +40,17 @@ def test_every_kind_of_response_carries_the_headers(env: Env, method: str, path:
     check(r)
 
 
+@pytest.mark.parametrize("method,path,code", [("GET", "/api/v1/does-not-exist", "not_found"),
+                                               ("DELETE", "/api/v1/health", "method_not_allowed")])
+def test_a_wrong_path_or_method_answers_in_the_api_error_shape(env: Env, method: str, path: str, code: str) -> None:
+    """The contract is problem+json with a stable `code` on every error. These two are raised by the router before
+    any route runs, so without a handler of their own they were the only answers without a code."""
+    r = env.client.request(method, path)
+    assert r.headers["content-type"].startswith("application/problem+json"), r.text
+    assert (r.json()["code"], r.json()["status"]) == (code, r.status_code), r.text
+    check(r)
+
+
 def test_a_validation_error_and_a_run_not_found_carry_them_and_echo_nothing(env: Env) -> None:
     u = env.user()
     r = env.client.post("/api/v1/runs", json={"api_key": "sk-ant-SHOULD-NOT-BE-ECHOED", "bogus": 1}, headers=bearer(u))
