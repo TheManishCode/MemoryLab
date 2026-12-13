@@ -31,7 +31,8 @@ def can_see(who: str, visibility: str) -> bool:
 
 
 READS = [
-    "/api/v1/runs/{run}", "/api/v1/runs/{run}/score", "/api/v1/runs/{run}/checkpoints",
+    "/api/v1/runs/{run}", "/api/v1/runs/{run}/score", "/api/v1/runs/{run}/config",
+    "/api/v1/runs/{run}/checkpoints",
     "/api/v1/runs/{run}/memory", "/api/v1/runs/{run}/memory/file?path=a.md",
     "/api/v1/runs/{run}/memory/diff?path=a.md&from=1&to=2", "/api/v1/runs/{run}/events",
 ]
