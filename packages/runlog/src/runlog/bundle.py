@@ -164,6 +164,9 @@ def _verify_archive(zf: zipfile.ZipFile, report: BundleReport) -> BundleReport:
     for name in names:
         if name != "bundle.json" and name not in meta["files"]:
             report.problems.append(f"{name} is not listed")
+        hits = scan_bytes(zf.read(name))
+        if hits:                                                       # the build refuses these; re-check anyway
+            report.problems.append(f"{name} contains credential-like text ({', '.join(hits)})")
     try:
         manifest = json.loads(zf.read("manifest.json"))
         if manifest_sha256(manifest) != meta["manifest_sha256"]:

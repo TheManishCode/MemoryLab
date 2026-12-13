@@ -218,6 +218,22 @@ def test_verify_bundle_rejects_tampering(finished, store) -> None:  # type: igno
     assert verify_bundle(blob).ok
 
 
+def test_verify_bundle_reports_credential_like_text_it_finds(finished, store) -> None:  # type: ignore[no-untyped-def]
+    """Anyone can re-check a bundle, so verification re-runs the credential scan the export claims to have done."""
+    run_id, _, _, _ = finished
+    build_export(store, run_id)
+    src = zipfile.ZipFile(io.BytesIO(store.get(f"runs/{run_id}/bundle.zip")))
+    files = {n: src.read(n) for n in src.namelist()}
+    files["memory/final.json"] = b'{"leak": "sk-ant-api03-Zq8vN2xLm4Kp7RtWc1YbH6dFg3JsAe5UoIi9PlXzC0nVq"}'
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+
+    report = verify_bundle(buf.getvalue())
+    assert not report.ok and any("credential-like" in problem for problem in report.problems), report.problems
+
+
 def test_zip_bomb_guard(finished, store) -> None:  # type: ignore[no-untyped-def]
     run_id, _, _, _ = finished
     build_export(store, run_id)
