@@ -132,7 +132,9 @@ def test_a_tampered_signed_url_is_refused(env: Env) -> None:
                  f"/_blob/{other_token}?exp={exp}&sig={sig}",                   # another object, same signature
                  f"/_blob/{token}?exp={exp}&sig={'0' * 64}", f"/_blob/{token}?exp={exp}", f"/_blob/{token}",
                  f"/_blob/{token}?exp=abc&sig={sig}", "/_blob/!!!?exp=1&sig=2",
-                 f"/_blob/{token}?exp={exp}&sig={sig[:-1]}"):
+                 f"/_blob/{token}?exp={exp}&sig={sig[:-1]}",
+                 f"/_blob/{token}?exp={exp}&sig=%C3%A9" + sig[1:],            # a credential compare_digest cannot read
+                 f"/_blob/{token}?exp={exp}&sig={sig[:-1]}%C3%A9"):
         assert env.client.get(path).status_code == 404, path
     assert env.client.get(f"/_blob/{token}?exp={exp}&sig={sig}").status_code == 200       # the untouched one still works
 
@@ -147,6 +149,21 @@ def test_the_signer_refuses_keys_outside_the_store_and_short_secrets() -> None:
             s.sign_get(bad, 60)
     with pytest.raises(ValueError):
         LocalUrlSigner("http://x", b"short")
+
+
+def test_the_signer_refuses_a_signature_it_cannot_compare() -> None:
+    """`hmac.compare_digest` raises on a non-ASCII str, so the signature has to be turned away before it is
+    compared: the blob route answers 404 to every credential it cannot honour, never a 500."""
+    from api.signing import LocalUrlSigner
+    s = LocalUrlSigner("http://x", b"k" * 32, clock=lambda: 1000.0)
+    key = "runs/abc/frames/0000000.png"
+    good = s.sign_get(key, 60)
+    q = parse_qs(urlparse(good).query)
+    token = urlparse(good).path.rsplit("/", 1)[1]
+    assert s.verify(token, q["exp"][0], q["sig"][0]) == key
+    sig = q["sig"][0]
+    for bad in ("\u00e9" + sig[1:], sig[:-1] + "\u00e9", "\u00e9", "\u00c9" * 64, sig.upper(), sig + "0"):
+        assert s.verify(token, q["exp"][0], bad) is None, bad
 
 
 def test_a_signed_url_for_a_non_media_object_is_not_served(env: Env) -> None:

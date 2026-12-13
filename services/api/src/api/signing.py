@@ -8,11 +8,16 @@ object for `ttl_s` seconds, so it is never logged and never cached."""
 import base64
 import hashlib
 import hmac
+import re
 import time
 from collections.abc import Callable
 from typing import Protocol
 
 from runlog.store import BadKey, check_key
+
+# `hmac.compare_digest` raises on a non-ASCII str, and a signature is exactly the MAC's shape: 64 lowercase hex.
+# Turning away anything else first keeps the blob route's single answer for a bad credential (404, not a 500).
+_SIGNATURE = re.compile(r"[0-9a-f]{64}")
 
 
 class UrlSigner(Protocol):
@@ -44,6 +49,7 @@ class LocalUrlSigner:
             expires = int(exp)
         except (ValueError, UnicodeDecodeError, BadKey):
             return None
-        if not hmac.compare_digest(self._mac(key, expires), sig) or self._clock() >= expires:
+        if (_SIGNATURE.fullmatch(sig) is None or not hmac.compare_digest(self._mac(key, expires), sig)
+                or self._clock() >= expires):
             return None
         return key
