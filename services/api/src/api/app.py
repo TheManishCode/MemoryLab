@@ -1046,7 +1046,7 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
         outcome("ok")
         return result
 
-    @app.get(f"{API}/admin/runs")
+    @app.get(f"{API}/admin/runs", dependencies=[Guard])
     def admin_runs(_: Admin) -> dict[str, Any]:
         return orchestrator.snapshot()
 
@@ -1062,7 +1062,7 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
                                         body.reason, lambda: orchestrator.breaker(body.open, admin.id, body.reason))
         return state
 
-    @app.get(f"{API}/admin/reports")
+    @app.get(f"{API}/admin/reports", dependencies=[Guard])
     def admin_reports(_: Admin, conn: Sess, status: Annotated[Literal["open", "actioned", "dismissed", "all"], Query()] = "open",
                       limit: Annotated[int, Query(ge=1, le=100)] = 50, before: str | None = None) -> dict[str, Any]:
         cursor = None if before is None else _cursor(before)

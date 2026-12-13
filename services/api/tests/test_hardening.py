@@ -240,6 +240,18 @@ def test_anonymous_reads_get_one_bucket_per_forwarded_client(make_env: Any) -> N
     assert env.client.get("/api/v1/games", headers=b).status_code == 200
 
 
+def test_the_admin_list_routes_carry_the_read_limit_too(make_env: Any) -> None:
+    """Every other read in the API charges the per-identity limit; these two did not, and one of them is a proxy to
+    the orchestrator, so the one caller who can reach it was the one caller the limit did not cover."""
+    env: Env = make_env(read_limit_per_min=2)
+    h = bearer(env.user("admin"))
+    assert env.client.get("/api/v1/admin/runs", headers=h).json() == {"running": [], "queued": []}
+    assert env.client.get("/api/v1/admin/reports", headers=h).status_code == 200       # that is the whole budget
+    for path in ("/api/v1/admin/runs", "/api/v1/admin/reports"):
+        r = env.client.get(path, headers=h)
+        assert (r.status_code, r.json()["code"], r.headers["retry-after"]) == (429, "rate_limited", "60"), path
+
+
 def test_spoofing_the_header_does_not_dodge_a_limit_when_no_proxy_is_trusted(make_env: Any) -> None:
     env: Env = make_env(read_limit_per_min=2)
     codes = [env.client.get("/api/v1/games", headers={"x-forwarded-for": f"198.51.100.{i}"}).status_code
