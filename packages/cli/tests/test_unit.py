@@ -384,6 +384,21 @@ def test_dream_changes_pair_each_change_with_the_previous_file() -> None:
     assert len(dream_changes(log, at_step=4)) == 3 and dream_changes(log, at_step=3) == [] and dream_changes([]) == []
 
 
+def test_dream_changes_at_a_step_survive_a_fork_that_starts_at_a_later_step() -> None:
+    """A fork's log is not in step order: fork.start carries the parent's checkpoint step, and the child's own events
+    follow from a lower step. Filtering by step must therefore skip out-of-range events, not stop at the first one."""
+    from memorylab_cli.dream import dream_changes
+
+    def ev(type_: str, step: int, **data: Any) -> dict[str, Any]:
+        return {"seq": 1, "step": step, "type": type_, "data": data}
+
+    log = [ev("fork.start", 300, parent_run_id="p", parent_step=300),
+           ev("mem.write", 4, path="a.md", version=1, content="one"),
+           ev("dream.start", 5, session=1),
+           ev("dream.write", 5, path="a.md", version=2, content="two", kind="correct")]
+    assert [(c.step, c.path) for c in dream_changes(log, at_step=6)] == [(5, "a.md")]
+
+
 def test_a_file_that_cannot_be_written_names_the_path_and_leaves_nothing_behind(tmp_path: Path) -> None:
     target = tmp_path / "missing" / "run.zip"
     with pytest.raises(CliError) as raised:

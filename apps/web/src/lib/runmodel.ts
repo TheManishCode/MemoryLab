@@ -146,7 +146,7 @@ export function dreamChanges(events: readonly RunEvent[], at?: number): DreamCha
   const out: DreamChange[] = [];
   let session = 0;
   for (const e of events) {
-    if (at !== undefined && e.step > at) break;
+    if (at !== undefined && e.step > at) continue; // a fork's log is not in step order: fork.start carries the parent's step
     const d = e.data;
     const path = typeof d.path === "string" ? d.path : "";
     if (e.type === "dream.start") session = Number(d.session ?? session + 1);

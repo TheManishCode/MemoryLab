@@ -148,6 +148,17 @@ describe("dream changes", () => {
     const v = memoryVersions(dreamLog());
     expect(v.map((x) => [x.version, x.dream])).toEqual([[1, false], [1, false], [2, true], [2, true], [1, true], [3, false], [4, true]]);
   });
+  it("keeps a forked run's dream changes when the cursor is below the fork's parent step", () => {
+    // a fork's log is not in step order: fork.start carries the parent's checkpoint step, the child's own events follow lower
+    seq = 0;
+    const forked = [
+      ev("fork.start", 300, { parent_run_id: "parent", parent_step: 300 }),
+      ev("mem.write", 4, { path: "a.md", version: 1, content: "one" }),
+      ev("dream.start", 5, { session: 1 }),
+      ev("dream.write", 5, { path: "a.md", version: 2, content: "two", kind: "correct" }),
+    ];
+    expect(dreamChanges(forked, 6).map((c) => [c.step, c.path])).toEqual([[5, "a.md"]]);
+  });
   it("counts dream changes as memory ticks and describes every dream event", () => {
     expect(derive(dreamLog()).memoryTicks).toEqual([2, 4, 5, 8]);
     for (const t of ["dream.start", "dream.call", "dream.summary", "dream.write", "dream.delete", "dream.reject", "dream.end", "fork.start"]) {

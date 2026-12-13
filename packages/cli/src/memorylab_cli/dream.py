@@ -24,7 +24,7 @@ def dream_changes(events: list[dict[str, Any]], at_step: int | None = None) -> l
     session = 0
     for e in events:
         if at_step is not None and int(e["step"]) > at_step:
-            break
+            continue                # a fork's log is not in step order: fork.start carries the parent's step
         d, kind = e.get("data", {}), str(e.get("type"))
         path = d.get("path")
         if kind == "dream.start":
