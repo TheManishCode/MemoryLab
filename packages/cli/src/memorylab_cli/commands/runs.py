@@ -132,6 +132,22 @@ def runs_new(config_file: str | None, game: str | None, visibility: str | None, 
         raise SystemExit(watch_run(app, created["run_id"]))
 
 
+def _all_runs(app: App, limit: int) -> list[dict[str, Any]]:
+    """Every run of the list, page by page. A cursor that comes back unchanged ends the command with an error instead of
+    a client that asks for the same page forever."""
+    out: list[dict[str, Any]] = []
+    before: str | None = None
+    while True:
+        page = app.api.get("/runs", params={"limit": limit, **({"before": before} if before else {})})
+        out += page["runs"]
+        nxt = page["next"]
+        if not nxt:
+            return out
+        if nxt == before:
+            raise CliError("internal", "the run list did not advance: stopping")
+        before = nxt
+
+
 @runs.command("list")
 @click.option("--limit", type=click.IntRange(1, 100), default=25, show_default=True)
 @click.option("--all", "all_pages", is_flag=True, help="Follow the cursor to the end.")
@@ -139,14 +155,10 @@ def runs_new(config_file: str | None, game: str | None, visibility: str | None, 
 def runs_list(limit: int, all_pages: bool, as_json: bool) -> None:
     """Your runs, newest first."""
     app = build(as_json)
-    out: list[dict[str, Any]] = []
-    before = None
-    while True:
-        page = app.api.get("/runs", params={"limit": limit, **({"before": before} if before else {})})
-        out += page["runs"]
-        before = page["next"]
-        if not all_pages or not before:
-            break
+    if all_pages:
+        out = _all_runs(app, limit)
+    else:
+        out = app.api.get("/runs", params={"limit": limit})["runs"]
     app.out.data(out, lambda: app.out.table("runs", ["id", "status", "visibility", "model", "steps", "title"],
                                             [[r["id"], r["status"], r["visibility"], r.get("model_id"), r["steps"], r.get("title")]
                                              for r in out]))

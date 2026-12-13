@@ -505,8 +505,8 @@ class _Paged:
     def __init__(self, pages: list[dict[str, Any]]) -> None:
         self.pages, self.asked = list(pages), []
 
-    def get(self, path: str, *, params: dict[str, int], auth: bool) -> dict[str, Any]:
-        self.asked.append(params["after_seq"])
+    def get(self, path: str, *, params: dict[str, Any], auth: bool = True) -> dict[str, Any]:
+        self.asked.append(params.get("after_seq", params.get("before")))
         return self.pages.pop(0)
 
     @property
@@ -526,6 +526,24 @@ def test_the_whole_event_log_is_read_page_by_page() -> None:
 
     assert [e["seq"] for e in _all_events(app, "r")] == [1, 2, 3]
     assert api.asked == [0, 2, 3], "each request continues after the last event it saw"
+
+
+def test_the_whole_run_list_is_read_page_by_page_and_stops_on_a_stuck_cursor() -> None:
+    from memorylab_cli.commands.runs import _all_runs
+
+    rows = lambda n: {"id": f"r{n}", "status": "completed", "visibility": "private", "steps": 1}
+    api = _Paged([{"runs": [rows(1), rows(2)], "next": "c2"},
+                  {"runs": [rows(3)], "next": None}])
+    app = SimpleNamespace(api=api, out=SimpleNamespace())
+
+    assert [r["id"] for r in _all_runs(app, 2)] == ["r1", "r2", "r3"]
+    assert api.asked == [None, "c2"], "each page asks for the one after the last row it saw"
+
+    stuck = _Paged([{"runs": [rows(1)], "next": "c1"}, {"runs": [rows(1)], "next": "c1"}])
+    with pytest.raises(CliError) as raised:
+        _all_runs(SimpleNamespace(api=stuck, out=SimpleNamespace()), 1)
+    assert raised.value.code == "internal" and "did not advance" in raised.value.title
+    assert len(stuck.asked) == 2, "it stops instead of asking for the same page forever"
 
 
 def test_a_log_that_stops_advancing_is_reported_not_asked_for_again() -> None:
