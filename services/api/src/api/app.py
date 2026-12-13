@@ -982,7 +982,7 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
             "select r.id, r.model_id, r.provider, s.progress_score, s.steps, s.tokens_in, s.tokens_out "
             "from public.run_scores s join public.runs r on r.id = s.run_id "
             "where s.verified and r.visibility = 'public' and r.deleted_at is null "
-            "order by s.progress_score desc, s.steps asc limit %s", (limit,)).fetchall()
+            "order by s.progress_score desc, s.steps asc, r.created_at asc, r.id asc limit %s", (limit,)).fetchall()
         return [_jsonable(r) for r in rows]
 
     # ------------------------------------------------------------ admin

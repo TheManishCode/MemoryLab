@@ -165,6 +165,18 @@ def test_leaderboard_lists_only_verified_public_runs(env: Env) -> None:
     assert ok in ids and unverified not in ids and private not in ids
 
 
+def test_the_leaderboard_breaks_a_tie_by_when_the_run_was_submitted(env: Env) -> None:
+    """Equal score and steps used to come back in whatever order the sort produced, so the same request could list
+    different rows: the run id is unique, but submission order is the fair and stable tiebreak."""
+    a = env.user()
+    later, middle, earlier = env.run(a, "public"), env.run(a, "public"), env.run(a, "public")
+    for run, at in ((later, "2026-12-02T00:00:00+00:00"), (middle, "2026-12-01T12:00:00+00:00"),
+                    (earlier, "2026-12-01T00:00:00+00:00")):
+        env.admin.execute("update public.runs set created_at = %s where id = %s", (at, run))
+        env.admin.execute("insert into public.run_scores values (%s, 5, 1, 1, 1, 1, 0, 0, true)", (run,))
+    assert [r["id"] for r in env.client.get("/api/v1/leaderboard").json()] == [earlier, middle, later]
+
+
 def test_catalogue_shows_only_public_games_and_presets_carry_labels(env: Env) -> None:
     pub, hidden = env.game(public=True), env.game(public=False)
     names = {g["name"] for g in env.client.get("/api/v1/games").json()}
