@@ -71,9 +71,10 @@ class Redactor:
     def text(self, value: str) -> str:
         count = 0
         for needle in self._needles:
-            if needle in value:
+            found = value.count(needle)
+            if found:
                 value = value.replace(needle, REDACTED)
-                count += 1
+                count += found
         for pat in KEY_PATTERNS.values():
             value, n = pat.subn(REDACTED, value)
             count += n

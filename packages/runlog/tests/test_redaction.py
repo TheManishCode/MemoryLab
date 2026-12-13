@@ -125,3 +125,15 @@ def test_scrub_filter_handles_the_mapping_form_and_non_string_objects() -> None:
 def test_short_keys_are_still_redacted_exactly(short: str) -> None:
     r = Redactor([short])
     assert short not in r.text(f"a {short} b") and r.hits == 1
+
+
+def test_hits_count_every_replacement_not_every_pattern() -> None:
+    """`hits` is the metric that alerts, so it must report how much was removed, not how many patterns matched."""
+    r = Redactor([ODD_KEY])
+    out = r.text(f"{ODD_KEY} then {ODD_KEY} and {ODD_KEY}")
+    assert out == f"{REDACTED} then {REDACTED} and {REDACTED}"
+    assert r.hits == 3
+
+    patterns = Redactor()
+    patterns.text(f"{KEY} {KEY} sk-ant-{'a' * 24}")
+    assert patterns.hits == 3, "two occurrences of one key plus one more still make three replacements"
