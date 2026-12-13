@@ -20,6 +20,11 @@ def safe(value: Any) -> str:
     return _CONTROL.sub(lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) < 256 else f"\\u{ord(m.group()):04x}", text)
 
 
+def cell(value: Any) -> Any:
+    """A table cell. A missing value shows as a dash, the way the comparison table already prints one."""
+    return "-" if value is None else value
+
+
 class Out:
     def __init__(self, as_json: bool) -> None:
         self.as_json = as_json

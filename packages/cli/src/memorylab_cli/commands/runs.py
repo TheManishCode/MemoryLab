@@ -13,7 +13,7 @@ import click
 from ..app import App, F, build, json_option
 from ..dream import dream_changes
 from ..errors import CliError
-from ..render import safe
+from ..render import cell, safe
 from ..secrets import Secret, read_secret
 from .watch import watch_run
 
@@ -160,8 +160,16 @@ def runs_list(limit: int, all_pages: bool, as_json: bool) -> None:
     else:
         out = app.api.get("/runs", params={"limit": limit})["runs"]
     app.out.data(out, lambda: app.out.table("runs", ["id", "status", "visibility", "model", "steps", "title"],
-                                            [[r["id"], r["status"], r["visibility"], r.get("model_id"), r["steps"], r.get("title")]
-                                             for r in out]))
+                                            _list_rows(out)))
+
+
+def _list_rows(runs: list[dict[str, Any]]) -> list[list[Any]]:
+    return [[r["id"], r["status"], r["visibility"], cell(r.get("model_id")), r["steps"], cell(r.get("title"))]
+            for r in runs]
+
+
+def _show_rows(run: dict[str, Any]) -> list[list[Any]]:
+    return [[k, cell(json.dumps(v) if isinstance(v, dict | list) else v)] for k, v in run.items()]
 
 
 @runs.command("show")
@@ -171,8 +179,7 @@ def runs_show(run_id: str, as_json: bool) -> None:
     """One run."""
     app = build(as_json)
     r = app.api.get(f"/runs/{run_id}", auth=_has_session(app))
-    app.out.data(r, lambda: app.out.table("", ["field", "value"], [[k, json.dumps(v) if isinstance(v, dict | list) else v]
-                                                                   for k, v in r.items()]))
+    app.out.data(r, lambda: app.out.table("", ["field", "value"], _show_rows(r)))
 
 
 def _has_session(app: App) -> bool:

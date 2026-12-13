@@ -528,6 +528,19 @@ def test_the_whole_event_log_is_read_page_by_page() -> None:
     assert api.asked == [0, 2, 3], "each request continues after the last event it saw"
 
 
+def test_a_missing_value_shows_as_a_dash_in_the_tables() -> None:
+    """The comparison table already prints "-" for a missing value; the run tables printed None."""
+    from memorylab_cli.commands.runs import _list_rows, _show_rows
+    from memorylab_cli.render import cell
+
+    listed = _list_rows([{"id": "r1", "status": "completed", "visibility": "private", "model_id": None,
+                          "steps": 3, "title": None}])
+    assert listed == [["r1", "completed", "private", "-", 3, "-"]]
+    assert _show_rows({"id": "r1", "title": None, "config": {"mode": "demo"}, "steps": 3}) == \
+        [["id", "r1"], ["title", "-"], ["config", '{"mode": "demo"}'], ["steps", 3]]
+    assert (cell(None), cell(0), cell(False), cell("x")) == ("-", 0, False, "x"), "only a missing value becomes a dash"
+
+
 def test_the_whole_run_list_is_read_page_by_page_and_stops_on_a_stuck_cursor() -> None:
     from memorylab_cli.commands.runs import _all_runs
 

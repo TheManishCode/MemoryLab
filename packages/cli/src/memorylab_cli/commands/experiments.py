@@ -5,7 +5,7 @@ from typing import Any
 import click
 
 from ..app import build, json_option
-from ..render import Out
+from ..render import Out, cell
 
 
 @click.group()
@@ -40,7 +40,7 @@ def _show(out: Out, e: dict[str, Any]) -> None:
     s = e["summary"]
     out.line(f"{e['title']}  variable: {e['variable']}  [{e['visibility']}]")
     out.table("runs", ["run", "status", "model", "steps", "score"],
-                  [[r["run_id"], r["status"], r.get("model_id"), r["steps"], r.get("progress_score")] for r in e["runs"]])
+                  [[r["run_id"], r["status"], cell(r.get("model_id")), r["steps"], cell(r.get("progress_score"))] for r in e["runs"]])
     spread = "-" if s["min"] is None else f"{s['min']:g}..{s['max']:g}"
     out.line(f"n={s['n']}  mean={'-' if s['mean'] is None else format(s['mean'], 'g')}  spread={spread}")
     for w in s["warnings"]:
