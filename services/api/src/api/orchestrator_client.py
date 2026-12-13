@@ -61,7 +61,10 @@ class HttpOrchestrator:
             if code not in _PASS_THROUGH:
                 raise UpstreamError(502, "internal")     # upstream detail never reaches the caller
             raise UpstreamError(resp.status_code, code, int(retry) if retry and retry.isdigit() else None)
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError:                        # a 200 that is not JSON: a proxy page, a truncated body
+            raise UpstreamError(502, "internal") from None
         return data if isinstance(data, dict) else {}
 
     def submit(self, payload: dict[str, Any]) -> dict[str, Any]:
