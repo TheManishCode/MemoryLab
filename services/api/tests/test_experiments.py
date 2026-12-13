@@ -402,6 +402,19 @@ def test_a_patch_that_adds_foreign_runs_or_breaks_the_variable_changes_nothing(e
     assert (body["title"], [x["run_id"] for x in body["runs"]]) == ("original", [a, b])         # rolled back
 
 
+def test_adding_runs_past_the_fifty_run_bound_is_a_422_not_a_crash(env: Env) -> None:
+    """The bound is a table check constraint, which psycopg reports as an IntegrityError rather than the
+    RaiseException the experiment functions raise. A patch can pass the body limit (50 ids) and still overflow the
+    set, so the bound needs its own translation: a caller who owns 51 runs gets an answer, not a 500."""
+    owner, game = env.user(), env.game()
+    runs = [arm(env, owner, game, "general@1") for _ in range(51)]
+    eid = post_ok(env, owner, runs[:26], title="original")
+    r = patch(env, owner, eid, {"title": "changed", "add_run_ids": runs[26:]})        # 26 + 25 runs: one past
+    assert (r.status_code, r.json()["code"]) == (422, "too_many_runs"), r.text
+    body = get(env, owner, eid).json()
+    assert (body["title"], len(body["runs"])) == ("original", 26)                     # nothing was written
+
+
 @pytest.mark.parametrize("payload", [{"title": "a\x00b"}, {"title": ""}, {"title": "x" * 121}, {"visibility": "all"},
                                      {"add_run_ids": ["nope"]}, {"add_run_ids": ["a\x00b"]}, {"x": 1},
                                      {"add_run_ids": [str(uuid.uuid4())] * 51}])

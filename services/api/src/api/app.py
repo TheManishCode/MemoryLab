@@ -26,7 +26,7 @@ from ingest.app import BodyLimit, problem
 from labharness.agent import RunConfig
 from labharness.presets import CUSTOM_LABEL, MAX_CUSTOM_CHARS, PRESETS, custom_preset, get_preset
 from labharness.providers.registry import PROVIDER_MODELS, check_model
-from psycopg.errors import RaiseException
+from psycopg.errors import CheckViolation, RaiseException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from runlog.eventlog import EventLogReader
 from runlog.lifecycle import FINAL
@@ -821,6 +821,14 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
             return ApiError(409, "limit_reached", "You have the maximum number of experiments")
         raise exc
 
+    def experiment_constraint(exc: CheckViolation) -> ApiError:
+        """A table constraint is the database's own bound on an experiment, and psycopg reports one as an
+        IntegrityError, not the RaiseException the experiment functions raise: translate the bounds a caller can
+        reach so they are a 422 like every other bad input, and let anything else through."""
+        if exc.diag.constraint_name == "experiments_run_ids_max":
+            return ApiError(422, "too_many_runs", "An experiment holds at most 50 runs")
+        raise exc
+
     def _arm_label(value: Any) -> str:
         """A short, stable label for one value of the experiment's variable (the arm)."""
         if value is None:
@@ -919,6 +927,8 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
                          (eid, body.title, body.visibility, add or None, remove or None))
         except RaiseException as exc:
             raise experiment_error(exc) from None
+        except CheckViolation as exc:            # adding runs can push the set past the table's own 50-run bound
+            raise experiment_constraint(exc) from None
         current = conn.execute("select variable from public.experiments where id = %s and owner_id = %s",
                                (eid, user.id)).fetchone()
         ids = conn.execute("select api_private.my_experiment_run_ids(%s) as ids", (eid,)).fetchone()
