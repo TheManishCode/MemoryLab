@@ -1,4 +1,5 @@
 import json
+import random
 import threading
 from compression import zstd
 
@@ -190,3 +191,62 @@ def test_concurrent_appends_keep_the_sequence_gapless(tmp_path, run_id) -> None:
     [t.join() for t in threads]
     seqs = [e.seq for e in EventLogReader(s, run_id).iter_events()]
     assert seqs == list(range(1, 241))
+
+
+def _random_items(rng: random.Random, n: int) -> list[tuple[str, int, dict]]:  # type: ignore[type-arg]
+    types = ["obs", "action", "mem.read", "mem.write", "mem.delete", "detector", "cap.hit", "error", "dream.write"]
+    words = ["left", "café", "naïve", "道", "quoted \"x\"", "line\nbreak", ""]
+    return [(rng.choice(types), rng.randrange(0, 500),
+             {"i": rng.randrange(10**6), "word": rng.choice(words),
+              "nested": {"list": [rng.randrange(100), rng.choice(words)], "flag": rng.random() < 0.5},
+              **({"none": None} if rng.random() < 0.3 else {})})
+            for _ in range(n)]
+
+
+@pytest.mark.parametrize("seed", [1, 7, 20261213])
+def test_a_randomised_log_round_trips_through_sealing_paging_and_a_restart(store, run_id, seed) -> None:  # type: ignore[no-untyped-def]
+    """A log that is written in batches, sealed at odd sizes, reopened after a restart and read back in odd pages must
+    come back exactly as it went in, with a gapless sequence and index offsets that point at their own lines."""
+    rng = random.Random(seed)
+    segment_size = rng.choice([1, 2, 3, 7, 50])
+    written: list[dict] = []  # type: ignore[type-arg]
+    writer = EventLogWriter(store, run_id, segment_size=segment_size)
+    for _ in range(rng.randrange(2, 6)):
+        batch = _random_items(rng, rng.randrange(0, 9))
+        if not batch:
+            continue
+        events, index = writer.append(batch)
+        for e, ix in zip(events, index, strict=True):
+            assert ix.seq == e.seq and ix.step == e.step and ix.type == e.type
+            segment_bytes = store.get(f"runs/{run_id}/events/{ix.segment:06d}.jsonl") \
+                if store.exists(f"runs/{run_id}/events/{ix.segment:06d}.jsonl") else None
+            if segment_bytes is not None:                    # still the unsealed tail
+                line = segment_bytes[ix.offset:].split(b"\n", 1)[0].decode()
+                assert json.loads(line)["seq"] == e.seq, "an index offset must point at its own line"
+            written.append(e.to_obj())
+        if rng.random() < 0.5:                               # a restart mid-log must continue the sequence
+            writer = EventLogWriter(store, run_id, segment_size=segment_size)
+    writer.close()
+
+    reader = EventLogReader(store, run_id)
+    read = [e.to_obj() for e in reader.iter_events()]
+    assert read == written
+    assert [e["seq"] for e in read] == list(range(1, len(written) + 1))
+
+    paged: list[dict] = []  # type: ignore[type-arg]
+    after, limit = 0, rng.choice([1, 2, 5, 1000])
+    while page := reader.read_page(after, limit):
+        paged += [e.to_obj() for e in page]
+        after = page[-1].seq
+    assert paged == written, "paging must not lose or repeat an event"
+
+    cut = rng.randrange(0, len(written) + 1)
+    assert [e.seq for e in reader.iter_events(after_seq=cut)] == list(range(cut + 1, len(written) + 1))
+
+    index = load_index(store, run_id)
+    assert index["closed"] is True
+    sealed_seqs: list[int] = []
+    for meta in index["segments"]:
+        assert meta["count"] == meta["last_seq"] - meta["first_seq"] + 1, "a segment must cover a contiguous range"
+        sealed_seqs.extend(range(meta["first_seq"], meta["last_seq"] + 1))
+    assert sealed_seqs == list(range(1, len(written) + 1)), "closing seals every event exactly once"
