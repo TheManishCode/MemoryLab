@@ -221,6 +221,18 @@ def test_unverify_takes_a_run_off_the_leaderboard_and_audits_it(env: Env) -> Non
     assert env.client.patch(f"/api/v1/runs/{run}", json={"visibility": "private"}, headers=bearer(owner)).status_code == 200
 
 
+def test_the_moderators_note_is_not_served_with_the_score(env: Env) -> None:
+    """Who took a run off the leaderboard, and why, is a note about the owner's run: it belongs to the moderation
+    screen, not to the score any viewer of a public run can fetch."""
+    admin, owner = env.user("admin"), env.user()
+    run = verified_run(env, owner)
+    env.client.post(f"/api/v1/admin/leaderboard/{run}/unverify", json={"reason": "cheating"}, headers=bearer(admin))
+    body = env.client.get(f"/api/v1/runs/{run}/score").json()          # anonymous, and the run is public
+    assert (body["progress_score"], body["verified"]) == (9, False)
+    assert not {"unverified_at", "unverified_by", "unverified_reason"} & set(body)
+    assert admin not in str(body) and "cheating" not in str(body)
+
+
 def test_unverify_needs_a_reason_a_verified_run_and_an_existing_run(env: Env) -> None:
     admin, owner = env.user("admin"), env.user()
     run = verified_run(env, owner)

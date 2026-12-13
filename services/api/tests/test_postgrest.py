@@ -124,6 +124,28 @@ def test_child_tables_do_not_list_unlisted_runs_to_anon_or_another_user(real: En
                                headers={"authorization": "Bearer " + rest.token}).status_code == 200, route
 
 
+def test_a_public_runs_score_does_not_publish_the_moderators_columns(env: Env, rest: Any,
+                                                                     stack: dict[str, str]) -> None:
+    """The score row is listable for a public run, so the moderator's id and their note have to be column privileges,
+    not something the reader filters out."""
+    admin, owner = env.user("admin"), env.user()
+    run = env.run(owner, "public")
+    env.admin.execute("insert into public.run_scores values (%s, 9, 1, 1, 1, 1, 0, 0, true)", (run,))
+    env.client.post(f"/api/v1/admin/leaderboard/{run}/unverify", json={"reason": "MODERATOR-NOTE"},
+                    headers=bearer(admin))
+    base = stack["API_URL"] + "/rest/v1"
+    anon = {"apikey": stack["PUBLISHABLE_KEY"]}
+    for headers in (anon, {**anon, "authorization": "Bearer " + rest.token}):
+        for select in ("*", "unverified_reason", "unverified_by", "run_id,unverified_reason"):
+            r = httpx.get(f"{base}/run_scores?run_id=eq.{run}&select={select}", headers=headers)
+            assert r.status_code in (401, 403) and "MODERATOR-NOTE" not in r.text, (select, r.text)
+        ok = httpx.get(f"{base}/run_scores?run_id=eq.{run}&select=run_id,progress_score,verified", headers=headers)
+        assert ok.status_code == 200 and ok.json() == [{"run_id": run, "progress_score": 9, "verified": False}]
+    # the API serves the score itself, without the note, to anyone who may see the run
+    body = env.client.get(f"/api/v1/runs/{run}/score").json()
+    assert body["progress_score"] == 9 and "MODERATOR-NOTE" not in str(body)
+
+
 def test_the_readers_are_not_reachable_through_postgrest(rest: Any) -> None:
     run = str(uuid.uuid4())
     for fn, args in (("run_memory_tree", {"p_run_id": run, "p_at_step": 1}),

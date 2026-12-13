@@ -680,7 +680,10 @@ def create_app(settings: Settings, *, verifier: JwtVerifier, db: Database, orche
 
     @app.get(API + "/runs/{run_id}/score", dependencies=[Guard])
     def score(run: Run, conn: Sess) -> dict[str, Any]:
-        row = conn.execute("select * from api_private.run_score(%s)", (run["id"],)).fetchone()
+        """The run's score. The moderator's columns on the same row, who took it off the leaderboard and their note,
+        are not part of a score and are not served here."""
+        row = conn.execute("select run_id, progress_score, steps, tokens_in, tokens_out, memory_ops, loops, "
+                           "est_cost_usd, verified from api_private.run_score(%s)", (run["id"],)).fetchone()
         if row is None:
             raise NotFound
         return _jsonable(row)
