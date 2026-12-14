@@ -59,6 +59,18 @@ def test_known_key_patterns_are_scrubbed_without_knowing_the_key() -> None:
     assert set(samples) == set(KEY_PATTERNS)
 
 
+def test_a_private_key_block_is_redacted_whole_and_not_only_its_header() -> None:
+    """The BEGIN line is metadata; the base64 between it and END is the secret. Replacing only the header left the key
+    material in the event, the memory file and the export, while the scan reported the block as handled."""
+    pem = "PRIVATE KEY"                     # assembled, so this file holds no literal PEM header for a secret scanner
+    begin, end = f"-----BEGIN RSA {pem}-----", f"-----END RSA {pem}-----"
+    body = "MIIEowIBAAKCAQEA7Z0v1n3Qq0K9uW2r5tY8uI3oP6aS9dF2gH4jK1lZ0xC7vB5nM"
+    block = f"{begin}\n{body}\n{end}"
+    assert "private_key_block" in scan_text(block) and "private_key_block" in scan_bytes(block.encode())
+    out = Redactor().text(f"here it is:\n{block}\ndone")
+    assert body not in out and "PRIVATE KEY" not in out and out.startswith("here it is:\n" + REDACTED)
+
+
 def test_clean_text_is_untouched_and_counts_no_hits() -> None:
     r = Redactor([ODD_KEY])
     for text in ("go right then press A", "sk-short", "Bearer short", "the key is hidden", ""):

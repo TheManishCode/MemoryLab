@@ -22,7 +22,10 @@ KEY_PATTERNS: dict[str, re.Pattern[str]] = {
     "aws_access_key": re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     "jwt": re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"),
     "google_api_key": re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
-    "private_key_block": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    # the whole block, not just its BEGIN line: the base64 between the lines is the secret. An unterminated block
+    # is redacted to the end of the text, which over-redacts rather than leaving key material behind.
+    "private_key_block": re.compile(
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"),
 }
 _BYTE_PATTERNS = {name: re.compile(p.pattern.encode(), p.flags & ~re.UNICODE) for name, p in KEY_PATTERNS.items()}
 
