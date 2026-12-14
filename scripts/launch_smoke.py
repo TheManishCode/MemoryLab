@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 import psycopg
+from smoke_diagnostics import DUMP_LIMIT, DUMP_SERVICES, failure_dump_commands
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = "memorylab-smoke"
@@ -55,6 +56,21 @@ def fail(msg: str) -> None:
 
 def run(argv: list[str], check: bool = False, **kw: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, check=check, capture_output=True, text=True, **kw)
+
+
+def failure_dump(compose: list[str]) -> str:
+    """Everything that shows why a step failed: compose state, a timestamped tail, and each container's own state. The commands
+    live in scripts/smoke_diagnostics.py, where the isolated test run can check them without Docker. A dump never hides the
+    failure it was meant to explain, so an error collecting it is reported and swallowed."""
+    chunks: list[str] = []
+    try:
+        ids = {service: run([*compose, "ps", "-q", service]).stdout.strip() for service in DUMP_SERVICES}
+        for cmd in failure_dump_commands(compose, ids):
+            done = run(cmd)
+            chunks.append(done.stdout or done.stderr)
+    except OSError as exc:
+        chunks.append(f"smoke: could not collect the failure dump: {type(exc).__name__}\n")
+    return "".join(chunks)[-DUMP_LIMIT:]
 
 
 # The Supabase stack to run against (defaults: this repo's `supabase start --workdir infra`); override for any other stack.
@@ -115,7 +131,7 @@ def main() -> None:
         say("booting the stack (docker compose up --wait)")
         up = run([*compose, "up", "-d", "--wait", "--wait-timeout", "300"])
         if up.returncode != 0:
-            print(run([*compose, "ps", "-a"]).stdout, run([*compose, "logs", "--tail", "40"]).stdout[-4000:])
+            print(failure_dump(compose), file=sys.stderr)
             fail("compose up: " + up.stderr[-1500:])
         say("all services healthy")
 
@@ -316,7 +332,7 @@ def main() -> None:
         say("robots.txt present, auth pages noindex")
         say("PASS")
     except BaseException:
-        print(run([*compose, "logs", "--no-color", "--tail", "25", "api", "orchestrator", "ingest"]).stdout[-6000:], file=sys.stderr)
+        print(failure_dump(compose), file=sys.stderr)
         raise
     finally:
         down = run([*compose, "down", "-v", "--remove-orphans", "--timeout", "10"])
