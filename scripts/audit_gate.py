@@ -44,10 +44,18 @@ def osv_findings(doc: dict[str, Any]) -> list[tuple[str, set[str], float | None,
     for result in doc.get("results", []):
         for pkg in result.get("packages", []):
             p = pkg["package"]
-            for group in pkg.get("groups", []):
+            where = f"{p['ecosystem']}:{p['name']}@{p['version']}"
+            groups = pkg.get("groups") or []
+            for group in groups:
                 score = group.get("max_severity")
-                out.append((f"{p['ecosystem']}:{p['name']}@{p['version']}", set(group.get("ids", [])) | set(group.get("aliases", [])),
+                out.append((where, set(group.get("ids", [])) | set(group.get("aliases", [])),
                             float(score) if score not in (None, "") else None, ", ".join(group.get("ids", []))))
+            if not groups and pkg.get("vulnerabilities"):
+                # osv-scanner 2.7.1 groups every advisory and each group carries max_severity, so a package that
+                # lists advisories with no group is a shape this gate cannot score. Fail it as unknown severity
+                # instead of skipping it: a scanner that changes its output must not turn the audit green.
+                ids = [str(v.get("id", "")) for v in pkg["vulnerabilities"] if isinstance(v, dict) and v.get("id")]
+                out.append((where, set(ids), None, f"{', '.join(ids) or 'unnamed advisories'} [no group]"))
     return out
 
 

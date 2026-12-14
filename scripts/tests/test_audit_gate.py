@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import sys
 from pathlib import Path
 
@@ -41,6 +42,24 @@ def test_osv_fails_on_high_critical_and_unscored_but_not_on_medium() -> None:
     assert g.evaluate("osv", osv("9.8", ["GHSA-c"]), set())
     assert g.evaluate("osv", osv(None, ["GHSA-u"]), set())                      # unscored: assume the worst
     assert g.evaluate("osv", osv("9.8", ["GHSA-c", "CVE-1"]), {"CVE-1"}) == []   # an ignore by any alias
+
+
+def test_an_osv_package_whose_advisories_have_no_group_fails_the_gate(tmp_path: Path, capsys, monkeypatch) -> None:
+    """osv-scanner 2.7.1 always groups advisories, so an ungrouped one is a shape the gate cannot score. It must
+    fail and name the package, never pass quietly, and the ordinary shape must still pass."""
+    monkeypatch.setattr(g, "IGNORES", tmp_path / "ignores.toml")   # the gate's own ignore file, not the repository's
+    (tmp_path / "ignores.toml").write_text("")
+    path = tmp_path / "osv.json"
+    ungrouped = {"results": [{"packages": [{"package": {"name": "y", "version": "2", "ecosystem": "npm"},
+                                             "vulnerabilities": [{"id": "GHSA-nogroup"}]}]}]}
+    path.write_text(json.dumps(ungrouped))
+    assert g.main(["audit_gate.py", "osv", str(path)]) == 1
+    out = capsys.readouterr().out
+    assert "npm:y@2" in out and "GHSA-nogroup" in out and "no group" in out
+    path.write_text(json.dumps(osv("6.9", ["GHSA-m"])))
+    assert g.main(["audit_gate.py", "osv", str(path)]) == 0                     # the ordinary shape still passes
+    path.write_text(json.dumps({"results": [{"packages": [{"package": {"name": "z", "version": "3", "ecosystem": "npm"}}]}]}))
+    assert g.main(["audit_gate.py", "osv", str(path)]) == 0                     # a clean package adds nothing
 
 
 def test_npm_and_pip() -> None:
