@@ -87,7 +87,8 @@ Verified in a real container (`services/orchestrator/tests/test_docker.py`): uid
 - Authz matrix: every run-scoped route x {anon, owner, other, admin} x {private, unlisted, public}; hidden = missing = 404.
 - Provider key: request body only, `SecretStr`, never stored/returned/echoed (validation errors never echo input); canary test greps every public table.
 - Enumeration: login/reset uniform (GoTrue, tested); signup uniform only via our endpoint (M6-4). Timing checks are coarse medians, not proofs.
-- Open: M6-2 (unlisted enumerable by table query), M6-7 (orphan queued rows), CAPTCHA and gateway rules not run locally, Origin check for the WebSocket not built (WebSocket not built).
+- Open: CAPTCHA on signup/reset, and the deployment gateway rules that block the raw `/auth/v1/signup`, `/auth/v1/otp` and `/auth/v1/recover` paths. Neither runs locally (`BLOCKED.md` B-5, DECISIONS M6-20).
+- Closed since this list was first written, with the code that closed each one: **M6-2**, unlisted runs were enumerable by a table query (migrations `20261108000006_unlisted_is_link_only` and `20261108000007_child_tables_listable`: `public.runs` and the four run-following tables are listable only when the run is public, and an unlisted run is served by id through `api_private.get_visible_run` and the `api_private` readers); **M6-7**, orphan queued rows (`orchestrator/reaper.py` kills a run still `queued` after 11 minutes, and `scheduler.py` drops queued entries past its 10-minute TTL); the **WebSocket Origin check** (`/ws/runs/{run_id}` closes any socket whose `Origin` is not in `MEMORYLAB_ALLOWED_ORIGINS`, which is empty by default so no socket is accepted until it is set, and admission also needs a well-formed single-use ticket, a matching run id and the viewer's visibility at connect and at every heartbeat).
 
 ## U-2 Dependency attack surface
 
