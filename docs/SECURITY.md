@@ -166,8 +166,14 @@ Evidence index for the launch checklist: `docs/LAUNCH.md`. Topology: `infra/comp
 
 ## CI and supply chain
 
-Workflows are in `.github/workflows`. **Nothing in them has run on GitHub yet**: they were written and checked locally (actionlint and zizmor clean;
-the commands each job runs were executed on this machine, see "Not run" below) and run for the first time when the repository is pushed.
+Workflows are in `.github/workflows` and run on every push to `main`. They have been running since 2026-11-11: 69 CI runs, 73 Security runs and 49 Scorecard
+runs so far, and CI, Security and Scorecard are all green at the current head `754f1be` (2026-12-14): CI
+https://github.com/TheManishCode/MemoryLab/actions/runs/49201589300 , Security
+https://github.com/TheManishCode/MemoryLab/actions/runs/49201589267 , Scorecard
+https://github.com/TheManishCode/MemoryLab/actions/runs/49201589293 . Red runs along the way were fixed or re-run to green; the head is green on all three.
+Dependabot runs too and has open update pull requests (#16, #17, #18, #19). `release.yml` has never run: it fires only on a `v*` tag and none has been
+pushed. Each workflow was written and checked locally first (actionlint and zizmor clean; the commands each job runs were executed on this machine, see
+"Still not run" below).
 
 **Rules every workflow follows** (the reviewer and `zizmor --pedantic` check them): top-level `permissions: {}` with the minimum per job (and a
 comment on each non-read grant); no `pull_request_target`, no `workflow_run`; every third-party action pinned to a full commit SHA with a `# vX.Y.Z`
@@ -200,11 +206,14 @@ pinned SHA-256 before use; trivy and zizmor are pinned actions or versions.
   `cosign verify ghcr.io/<owner>/memorylab-<name>@sha256:<digest> --certificate-identity-regexp '^https://github.com/<owner>/MemoryLab/\.github/workflows/release\.yml@refs/tags/v' --certificate-oidc-issuer https://token.actions.githubusercontent.com`
   and `gh attestation verify oci://ghcr.io/<owner>/memorylab-<name>@sha256:<digest> -R <owner>/MemoryLab`.
 
-**Not run (nothing runs on GitHub until the push).** The workflows themselves, CodeQL, Scorecard, the release path (GHCR push, cosign, SBOM,
-provenance), SARIF upload, Dependabot, and the first pass of every job on a clean runner (tool downloads, the Supabase CLI on a runner, Playwright
-browser install, run times). Run locally and clean on this tree: actionlint, zizmor `--pedantic` (online), gitleaks (history and tree, with a
-negative control), osv-scanner, pip-audit, `npm audit`, hadolint, trivy config and trivy on all nine images, the audit gate's tests, and the
-commands of the python, web and docker jobs (`make gate`, `make launch`).
+**Run on GitHub.** Every job that runs on a push has now had its first pass on a clean runner, and they work there: tool downloads, the Supabase CLI on a runner,
+Playwright browser install and the run times. That covers the python, web and docker jobs of CI, gitleaks over the full history, CodeQL python and
+javascript-typescript, pip-audit, `npm audit`, osv-scanner, hadolint, trivy config and the image scans, actionlint, zizmor, Scorecard and Dependabot.
+
+**Still not run.** The release path: GHCR push, SPDX SBOM, cosign signature and SBOM attestation, build provenance, and the tag guards, because
+nothing has been tagged. The repository settings below are not workflow runs and remain the owner's to turn on. Run locally and clean on this tree:
+actionlint, zizmor `--pedantic` (online), gitleaks (history and tree, with a negative control), osv-scanner, pip-audit, `npm audit`, hadolint, trivy
+config and trivy on all nine images, the audit gate's tests, and the commands of the python, web and docker jobs (`make gate`, `make launch`).
 
 ### Repository settings the owner must turn on (not claimed, not done by this branch)
 
