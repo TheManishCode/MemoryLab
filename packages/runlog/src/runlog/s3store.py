@@ -1,0 +1,152 @@
+"""S3-compatible object store: the same contract as `LocalObjectStore`, over an S3 API.
+
+Two of the six calls are not one-to-one with a filesystem and each costs something, documented here rather than
+discovered later:
+
+- `put(overwrite=False)` is a conditional put (`If-None-Match: *`), so an immutable object stays immutable without a
+  read-then-write race. A store that ignores the condition cannot be used safely; the conformance test fails on it.
+- `append` is a read-concat-write with an `If-Match` condition on the object's ETag, retried when another writer wins
+  the race. S3 has no append, so one append costs a GET plus a PUT of the whole object. The run log appends one small
+  batch at a time, which keeps the object small, but the cost is linear in the object's size, not in the batch.
+
+`list(prefix)` keeps the local store's *path* meaning, not S3's string-prefix meaning: `list("runs/a")` returns what
+is under `runs/a/` plus `runs/a` itself when that is an object, never a sibling such as `runs/abc`.
+"""
+
+import re
+from typing import Any
+
+import boto3  # type: ignore[import-untyped]
+from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+
+from .store import (
+    DEFAULT_MAX_OBJECT_BYTES,
+    AlreadyExists,
+    NotFound,
+    StoreError,
+    TooLarge,
+    check_key,
+)
+
+_BUCKET = re.compile(r"[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]")
+_NOT_FOUND = frozenset({"NoSuchKey", "404", "NotFound"})
+_PRECONDITION = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict", "409"})
+APPEND_RETRIES = 8
+
+
+def _code(exc: ClientError) -> str:
+    error: dict[str, Any] = exc.response.get("Error", {})
+    return str(error.get("Code", ""))
+
+
+class S3ObjectStore:
+    """An S3 bucket as an `ObjectStore`. One bucket per environment is the isolation unit; keys are used unchanged."""
+
+    def __init__(self, bucket: str, *, endpoint_url: str | None = None, region: str | None = None,
+                 access_key: str | None = None, secret_key: str | None = None,
+                 max_object_bytes: int = DEFAULT_MAX_OBJECT_BYTES, client: Any = None) -> None:
+        if not isinstance(bucket, str) or _BUCKET.fullmatch(bucket) is None:
+            raise StoreError(f"not a valid bucket name: {bucket!r}")
+        if max_object_bytes < 1:
+            raise StoreError("max_object_bytes must be positive")
+        self.bucket = bucket
+        self.max_object_bytes = max_object_bytes
+        self._client: Any = client if client is not None else boto3.session.Session(
+            aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=region,
+        ).client("s3", endpoint_url=endpoint_url)
+        try:
+            self._client.head_bucket(Bucket=bucket)
+        except ClientError as exc:                      # a wrong bucket or endpoint fails at start, not at the first write
+            raise StoreError(f"bucket {bucket!r} is not reachable: {_code(exc) or type(exc).__name__}") from None
+
+    def put(self, key: str, data: bytes, *, overwrite: bool = False) -> None:
+        key = check_key(key)
+        if len(data) > self.max_object_bytes:
+            raise TooLarge(key)
+        try:
+            if overwrite:
+                self._client.put_object(Bucket=self.bucket, Key=key, Body=data)
+            else:
+                self._client.put_object(Bucket=self.bucket, Key=key, Body=data, IfNoneMatch="*")
+        except ClientError as exc:
+            if not overwrite and _code(exc) in _PRECONDITION:
+                raise AlreadyExists(key) from None
+            raise StoreError(f"put {key} failed: {_code(exc)}") from None
+
+    def get(self, key: str) -> bytes:
+        key = check_key(key)
+        try:
+            body: bytes = self._client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except ClientError as exc:
+            if _code(exc) in _NOT_FOUND:
+                raise NotFound(key) from None
+            raise StoreError(f"get {key} failed: {_code(exc)}") from None
+        return body
+
+    def exists(self, key: str) -> bool:
+        key = check_key(key)
+        try:
+            self._client.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if _code(exc) in _NOT_FOUND:
+                return False
+            raise StoreError(f"head {key} failed: {_code(exc)}") from None
+        return True
+
+    def list(self, prefix: str) -> list[str]:
+        """Keys under `prefix` as a path, plus `prefix` itself when it is an object (the local store's meaning)."""
+        prefix = check_key(prefix) if prefix else ""
+        keys: list[str] = []
+        token: str | None = None
+        while True:
+            request: dict[str, Any] = {"Bucket": self.bucket, "Prefix": f"{prefix}/" if prefix else ""}
+            if token is not None:
+                request["ContinuationToken"] = token
+            try:
+                page: dict[str, Any] = self._client.list_objects_v2(**request)
+            except ClientError as exc:
+                raise StoreError(f"list {prefix or '/'} failed: {_code(exc)}") from None
+            keys.extend(str(item["Key"]) for item in page.get("Contents", []))
+            token = page.get("NextContinuationToken") if page.get("IsTruncated") else None
+            if token is None:
+                break
+        if prefix and self.exists(prefix):
+            keys.append(prefix)
+        return sorted(keys)
+
+    def delete(self, key: str) -> None:
+        key = check_key(key)
+        try:
+            self._client.delete_object(Bucket=self.bucket, Key=key)      # idempotent: a missing key is not an error
+        except ClientError as exc:
+            raise StoreError(f"delete {key} failed: {_code(exc)}") from None
+
+    def append(self, key: str, data: bytes) -> int:
+        """Append and return the byte offset where `data` starts. Read-concat-write, retried on a lost race."""
+        key = check_key(key)
+        for _ in range(APPEND_RETRIES):
+            body, etag = self._read_for_append(key)
+            if len(body) + len(data) > self.max_object_bytes:
+                raise TooLarge(key)
+            try:
+                if etag is None:
+                    self._client.put_object(Bucket=self.bucket, Key=key, Body=body + data, IfNoneMatch="*")
+                else:
+                    self._client.put_object(Bucket=self.bucket, Key=key, Body=body + data, IfMatch=etag)
+            except ClientError as exc:
+                if _code(exc) in _PRECONDITION:
+                    continue                                   # another writer appended first: re-read and retry
+                raise StoreError(f"append {key} failed: {_code(exc)}") from None
+            return len(body)
+        raise StoreError(f"append {key} lost the write race {APPEND_RETRIES} times")
+
+    def _read_for_append(self, key: str) -> tuple[bytes, str | None]:
+        try:
+            got: dict[str, Any] = self._client.get_object(Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if _code(exc) in _NOT_FOUND:
+                return b"", None
+            raise StoreError(f"append {key}: read failed: {_code(exc)}") from None
+        body: bytes = got["Body"].read()
+        etag = got.get("ETag")
+        return body, str(etag) if etag else None
