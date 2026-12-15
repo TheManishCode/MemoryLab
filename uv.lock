@@ -2003,6 +2003,7 @@ version = "0.1.0"
 source = { editable = "packages/runlog" }
 dependencies = [
     { name = "boto3" },
+    { name = "botocore" },
     { name = "httpx" },
     { name = "labharness" },
 ]
@@ -2015,6 +2016,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.35" },
+    { name = "botocore", specifier = ">=1.35" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "labharness", editable = "packages/labharness" },
 ]
