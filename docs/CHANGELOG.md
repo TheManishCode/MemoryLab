@@ -26,7 +26,13 @@ Changes:
   resolve this workspace even though `uv lock` does, so the group PR cannot open. `requires-python` gained an upper
   bound (`>=3.14,<3.15`) in all ten members, which removed the 3.15+ resolution split the updater was failing on.
 
-Verification: runlog 251 passed, labharness 531, cli 93, ingest 75, api 31, orchestrator 100, worker 45, dockerproxy
+Also in this block: the ingest suite is parametrised over both stores (123 tests, including the redaction canary, which
+now reads the store instead of walking the filesystem); `S3ObjectStore`'s per-key append locks are bounded, and the
+cost of an append is measured in its docstring (about 4.5 ms on loopback, two round trips per step, so roughly two
+minutes of appends for a 2000-step run over a 30 ms WAN); the contract suite builds its client through the production
+factory and takes credentials from the environment, so `MEMORYLAB_S3_TEST_ENDPOINT` runs it against a real bucket.
+
+Verification: runlog 253 passed, labharness 531, cli 93, ingest 123, api 31, orchestrator 100, worker 45, dockerproxy
 278, egressproxy 45; web eslint, tsc, 148 vitest, production build; ruff and `mypy --strict` clean in all ten packages;
 `uv lock --check` clean.
 
