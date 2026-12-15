@@ -2,6 +2,37 @@
 
 Format per milestone: scope, changes, tests/evidence, deviations, tag.
 
+## The export path and the browser end of a bucket (B-2 follow-up, after slices 1-5)
+
+Role: Backend Engineer + Frontend Engineer + Release Engineer. Status: Added / Changed.
+
+Reason: with a second store implementation, the parts that hold an `ObjectStore` had only ever run against a
+directory. The export bundle, the manifest and the API's frame routes all build a key prefix by concatenation, and none
+of them had been exercised on a bucket.
+
+Changes:
+- `S3ObjectStore.list` strips a trailing slash before validating, matching `LocalObjectStore`: `list("runs/a/")` raised
+  `BadKey` on a bucket, which broke every read of a run's log (`runs/{id}/events/`), the export's frame collection, the
+  API's frame route and the WebSocket frame URL. Pinned in the store contract.
+- `tests/test_artifacts_contract.py` (new): a run recorded by the real harness loop, exported and verified on both
+  stores: manifest seal/load/write-once, bundle build and checksum, idempotent rebuild, four exporters racing on one
+  run, and frames that are missing or misnamed staying out. A bundle that grows by more than an order of magnitude from
+  the measured size fails the suite.
+- `bundle.py` records the measured bundle size next to the `put` the store's object cap applies to: 120 bytes per step
+  of compressed log and about 1.5 KB per frame, so a maximum-length run is roughly 1 MiB of bundle against a 64 MiB cap.
+- Web CSP: `MEMORYLAB_OBJECT_ORIGIN` adds the bucket's origin to `img-src`. Without it, a frame request's 302 to a
+  presigned URL was blocked and the run view rendered empty.
+- Dependencies: numpy 2.5.5, httpx 0.29.0, fastapi 0.168.1 by hand, floors raised; Dependabot's uv updater cannot
+  resolve this workspace even though `uv lock` does, so the group PR cannot open. `requires-python` gained an upper
+  bound (`>=3.14,<3.15`) in all ten members, which removed the 3.15+ resolution split the updater was failing on.
+
+Verification: runlog 251 passed, labharness 531, cli 93, ingest 75, api 31, orchestrator 100, worker 45, dockerproxy
+278, egressproxy 45; web eslint, tsc, 148 vitest, production build; ruff and `mypy --strict` clean in all ten packages;
+`uv lock --check` clean.
+
+Deviations: none. The object cap is not a launch risk at the documented run limits, which is now measured rather than
+assumed.
+
 ## S3 object store backend and signed URLs (B-2, slices 1-5)
 
 Role: Backend Engineer + Application Security Engineer. Status: Added.
