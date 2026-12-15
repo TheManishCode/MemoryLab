@@ -6,17 +6,20 @@ export interface CspOptions {
   nonce: string;
   dev: boolean;
   apiOrigin: string; // where signed frame/export URLs and the WebSocket live
+  objectOrigin?: string; // the bucket a presigned frame/export URL points at, when the store is an S3 bucket (BLOCKED B-2)
   wsOrigin: string;
   reportUri?: string;
   upgrade?: boolean; // upgrade-insecure-requests: only where the site itself is https (on http://localhost it would turn the API's http frame URLs into https)
 }
 
-export function buildCsp({ nonce, dev, apiOrigin, wsOrigin, reportUri, upgrade = !dev }: CspOptions): string {
+export function buildCsp({ nonce, dev, apiOrigin, objectOrigin, wsOrigin, reportUri, upgrade = !dev }: CspOptions): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(dev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", `'nonce-${nonce}'`],
-    "img-src": ["'self'", "data:", apiOrigin],
+    // With a bucket backend the API answers a frame request with a 302 to a presigned URL on the bucket's own origin,
+    // so that origin has to be allowed here or every frame is blocked and the run view is silently empty.
+    "img-src": ["'self'", "data:", apiOrigin, ...(objectOrigin ? [objectOrigin] : [])],
     "font-src": ["'self'"],
     "connect-src": ["'self'", wsOrigin, ...(dev ? ["ws://localhost:*"] : [])],
     "media-src": ["'none'"],

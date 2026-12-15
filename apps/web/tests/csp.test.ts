@@ -25,6 +25,12 @@ describe("content security policy", () => {
     expect(directive(prod, "connect-src")).toBe("connect-src 'self' wss://api.example.org");
     expect(directive(prod, "img-src")).toBe("img-src 'self' data: https://api.example.org");
   });
+  it("allows the bucket origin for frames only when one is configured", () => {
+    expect(directive(prod, "img-src")).toBe("img-src 'self' data: https://api.example.org");
+    const withBucket = buildCsp({ ...base, dev: false, objectOrigin: "https://frames.example.net" });
+    expect(directive(withBucket, "img-src")).toBe("img-src 'self' data: https://api.example.org https://frames.example.net");
+    expect(directive(withBucket, "connect-src")).toBe(directive(prod, "connect-src"));
+  });
   it("upgrade-insecure-requests follows the site's own scheme", () => {
     expect(buildCsp({ ...base, dev: false, upgrade: false })).not.toContain("upgrade-insecure-requests");
     expect(buildCsp({ ...base, dev: false, upgrade: true })).toContain("upgrade-insecure-requests");

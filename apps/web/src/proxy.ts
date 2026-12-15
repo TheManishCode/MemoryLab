@@ -12,6 +12,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     nonce,
     dev: process.env.NODE_ENV === "development",
     apiOrigin: new URL(publicApi).origin,
+    objectOrigin: webEnv().objectOrigin,
     wsOrigin: wsOrigin(publicApi),
     reportUri: process.env.MEMORYLAB_CSP_REPORT_URI,
     upgrade: webEnv().siteUrl.startsWith("https://"),
