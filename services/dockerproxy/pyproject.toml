@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "dockerproxy"
 version = "0.1.0"
 description = "Memory Lab Docker API filter: the orchestrator's only way to the Docker daemon, allowing nothing but our own hardened sandboxes"
-requires-python = ">=3.14"
+requires-python = ">=3.14,<3.15"
 dependencies = []
 
 [project.scripts]

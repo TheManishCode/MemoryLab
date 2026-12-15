@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "labharness"
 version = "0.1.0"
 description = "Memory Lab agent harness: deterministic emulator layer (Milestone 1)"
-requires-python = ">=3.14"
+requires-python = ">=3.14,<3.15"
 dependencies = [
     "pyboy==2.9.0",
     "numpy>=2.0",
