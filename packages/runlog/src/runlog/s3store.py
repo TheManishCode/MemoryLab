@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import boto3  # type: ignore[import-untyped]
+from botocore.config import Config  # type: ignore[import-untyped]
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 from .store import (
@@ -38,6 +39,19 @@ _NOT_FOUND = frozenset({"NoSuchKey", "404", "NotFound"})
 _PRECONDITION = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict", "409"})
 APPEND_RETRIES = 8
 BACKOFF_S = 0.02
+
+
+def make_client(*, endpoint_url: str | None = None, region: str | None = None,
+                access_key: str | None = None, secret_key: str | None = None) -> Any:
+    """A boto3 S3 client for one endpoint and one set of credentials. The store and the presigning signer share it so
+    a deployment configures its S3 connection once.
+
+    Signature V4 is pinned rather than left to botocore's default: with the default, us-east-1 is signed with the
+    legacy V2 query signature, whose presigned URLs use a different set of query parameters (`Signature`, `Expires`)
+    that MinIO, Cloudflare R2 and most S3-compatible servers refuse. V4 works against all of them and against S3."""
+    return boto3.session.Session(
+        aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=region,
+    ).client("s3", endpoint_url=endpoint_url, config=Config(signature_version="s3v4"))
 
 
 def _code(exc: ClientError) -> str:
@@ -59,9 +73,8 @@ class S3ObjectStore:
         self.max_object_bytes = max_object_bytes
         self._locks: dict[str, threading.Lock] = {}
         self._locks_guard = threading.Lock()
-        self._client: Any = client if client is not None else boto3.session.Session(
-            aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=region,
-        ).client("s3", endpoint_url=endpoint_url)
+        self._client: Any = client if client is not None else make_client(
+            endpoint_url=endpoint_url, region=region, access_key=access_key, secret_key=secret_key)
         try:
             self._client.head_bucket(Bucket=bucket)
         except ClientError as exc:                      # a wrong bucket or endpoint fails at start, not at the first write

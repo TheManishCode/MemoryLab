@@ -10,6 +10,7 @@ The local path stays dependency-free: boto3 is imported only on the S3 branch.
 
 import os
 from collections.abc import Mapping
+from typing import Any
 
 from .store import ObjectStore, StoreError
 
@@ -17,9 +18,36 @@ S3_SCHEME = "s3://"
 ENDPOINT_ENV = "MEMORYLAB_S3_ENDPOINT"
 
 
+def bucket_of(spec: str) -> str:
+    """The bucket a `s3://bucket` spec names, or `StoreError` when the spec is anything else."""
+    if not isinstance(spec, str) or not spec.startswith(S3_SCHEME):
+        raise StoreError(f"not an s3 store: {spec!r}; expected s3://<bucket>")
+    bucket = spec[len(S3_SCHEME):].strip("/")
+    if not bucket or "/" in bucket:
+        raise StoreError(f"not a bucket name: {spec!r}; expected s3://<bucket>")
+    return bucket
+
+
+def s3_client(environ: Mapping[str, str] | None = None) -> Any:
+    """An S3 client built from the environment: `MEMORYLAB_S3_ENDPOINT` plus the standard AWS variables."""
+    env = os.environ if environ is None else environ
+    from .s3store import make_client
+
+    return make_client(endpoint_url=env.get(ENDPOINT_ENV) or None,
+                       region=env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or None,
+                       access_key=env.get("AWS_ACCESS_KEY_ID") or None,
+                       secret_key=env.get("AWS_SECRET_ACCESS_KEY") or None)
+
+
+def open_signer(spec: str, environ: Mapping[str, str] | None = None) -> Any:
+    """A presigning signer for the bucket `spec` names, on the same connection the store uses."""
+    from .s3signing import S3UrlSigner
+
+    return S3UrlSigner(bucket_of(spec), client=s3_client(environ))
+
+
 def open_store(spec: str, environ: Mapping[str, str] | None = None) -> ObjectStore:
     """The store `spec` names: a directory path, or `s3://bucket` for an S3-compatible bucket."""
-    env = os.environ if environ is None else environ
     if not isinstance(spec, str) or not spec.strip():
         raise StoreError("MEMORYLAB_OBJECT_STORE is empty: give a directory path or s3://bucket")
     if "://" in spec and not spec.startswith(S3_SCHEME):
@@ -28,12 +56,6 @@ def open_store(spec: str, environ: Mapping[str, str] | None = None) -> ObjectSto
         from .store import LocalObjectStore
 
         return LocalObjectStore(spec)
-    bucket = spec[len(S3_SCHEME):].strip("/")
-    if not bucket or "/" in bucket:
-        raise StoreError(f"not a bucket name: {spec!r}; expected s3://<bucket>")
     from .s3store import S3ObjectStore
 
-    return S3ObjectStore(bucket, endpoint_url=env.get(ENDPOINT_ENV) or None,
-                         region=env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or None,
-                         access_key=env.get("AWS_ACCESS_KEY_ID") or None,
-                         secret_key=env.get("AWS_SECRET_ACCESS_KEY") or None)
+    return S3ObjectStore(bucket_of(spec), client=s3_client(environ))

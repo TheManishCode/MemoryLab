@@ -51,3 +51,19 @@ def test_a_bucket_that_is_not_there_fails_at_start(s3_endpoint: str) -> None:
 def test_a_value_that_is_neither_a_path_nor_a_bucket_is_refused(spec: str) -> None:
     with pytest.raises(StoreError):
         open_store(spec, {})
+
+
+def test_an_s3_url_also_gives_a_signer_on_the_same_bucket(bucket: str, s3_endpoint: str) -> None:
+    from runlog.s3signing import S3UrlSigner
+    from runlog.storefactory import open_signer
+
+    signer = open_signer(f"s3://{bucket}", {**CREDS, "MEMORYLAB_S3_ENDPOINT": s3_endpoint})
+    assert isinstance(signer, S3UrlSigner) and signer.bucket == bucket
+    assert "X-Amz-Signature=" in signer.sign_get("runs/a/x.json", 60)
+
+
+def test_a_path_has_no_signer() -> None:
+    from runlog.storefactory import open_signer
+
+    with pytest.raises(StoreError):
+        open_signer("/var/lib/memorylab/objects", {})
