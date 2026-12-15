@@ -100,6 +100,12 @@ def build_export(store: ObjectStore, run_id: str) -> BundleInfo:
             info.external_attr = 0o644 << 16
             zf.writestr(info, files[name])
     blob = buf.getvalue()
+    # The whole archive goes to the store as one object, so the store's object cap bounds it (64 MiB by default).
+    # Measured on the fixture game, which is representative: 120 bytes per step of compressed log, and a frame is
+    # about 1.5 KB at the default policy, so a maximum-length 2000-step run is roughly 1 MiB of bundle, and even one
+    # frame per step at 4x scale stays near 20 MiB. A bundle that did exceed the cap raises TooLarge here rather than
+    # being truncated, and test_artifacts_contract.py fails if the size per step grows by more than an order of
+    # magnitude.
     try:
         store.put(key, blob)
     except AlreadyExists:

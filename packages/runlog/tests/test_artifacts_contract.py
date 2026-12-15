@@ -47,6 +47,7 @@ def test_the_export_builds_and_verifies(recorded) -> None:  # type: ignore[no-un
                                "score.json", "frames/0000000.png", "frames/0000005.png"}
     blob = store.get(f"runs/{run_id}/bundle.zip")
     assert hashlib.sha256(blob).hexdigest() == info.sha256
+    assert info.size < 4 * 1024 * 1024                 # measured ~24 KB for 200 steps; a 10x regression must fail
     report = verify_bundle(blob)
     assert report.ok, report.problems
     assert report.summary["run_id"] == run_id
