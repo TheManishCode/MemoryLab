@@ -3,12 +3,13 @@ behaviour. The same contract against a real MinIO server is the docker-marked co
 
 import hashlib
 import io
+import uuid
 from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError
 
-from runlog.s3store import S3ObjectStore
+from runlog.s3store import S3ObjectStore, make_client
 from runlog.store import AlreadyExists, BadKey, NotFound, StoreError, TooLarge
 
 BUCKET = "memorylab-test"
@@ -194,3 +195,17 @@ def test_the_shared_client_signs_with_v4(s3_endpoint: str) -> None:
 
     client = make_client(endpoint_url=s3_endpoint, region="us-east-1", access_key="test", secret_key="test")
     assert client.meta.config.signature_version == "s3v4"
+
+
+def test_the_per_key_lock_map_stays_bounded(s3_endpoint: str, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """A long-lived process appends to one key per log segment for every run it handles; the map must not grow forever."""
+    from runlog import s3store
+
+    monkeypatch.setattr(s3store, "LOCK_CACHE_SIZE", 4)
+    client = make_client(endpoint_url=s3_endpoint, region="us-east-1", access_key="test", secret_key="test")
+    bucket = f"memorylab-{uuid.uuid4().hex[:16]}"
+    client.create_bucket(Bucket=bucket)
+    store = S3ObjectStore(bucket, client=client)
+    for i in range(12):
+        assert store.append(f"runs/a/logs/{i:04d}.jsonl", b"line\n") == 0
+    assert len(store._locks) <= 4

@@ -17,6 +17,7 @@ import random
 import re
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -38,6 +39,7 @@ _BUCKET = re.compile(r"[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]")
 _NOT_FOUND = frozenset({"NoSuchKey", "404", "NotFound"})
 _PRECONDITION = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict", "409"})
 APPEND_RETRIES = 8
+LOCK_CACHE_SIZE = 64
 BACKOFF_S = 0.02
 
 
@@ -71,7 +73,9 @@ class S3ObjectStore:
             raise StoreError("max_object_bytes must be positive")
         self.bucket = bucket
         self.max_object_bytes = max_object_bytes
-        self._locks: dict[str, threading.Lock] = {}
+        # One lock per key being appended, kept in insertion order and bounded: a long-lived process appends to one key
+        # per log segment for every run it handles, so an unbounded map would grow for the life of the process.
+        self._locks: OrderedDict[str, threading.Lock] = OrderedDict()
         self._locks_guard = threading.Lock()
         self._client: Any = client if client is not None else make_client(
             endpoint_url=endpoint_url, region=region, access_key=access_key, secret_key=secret_key)
@@ -148,7 +152,15 @@ class S3ObjectStore:
     @contextmanager
     def _key_lock(self, key: str) -> Iterator[None]:
         with self._locks_guard:
-            lock = self._locks.setdefault(key, threading.Lock())
+            lock = self._locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._locks[key] = lock
+                while len(self._locks) > LOCK_CACHE_SIZE:
+                    oldest, oldest_lock = next(iter(self._locks.items()))
+                    if oldest_lock.locked():          # never evict a lock someone is holding: it would not exclude them
+                        break
+                    del self._locks[oldest]
         with lock:
             yield
 
