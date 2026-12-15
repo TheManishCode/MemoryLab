@@ -2,6 +2,40 @@
 
 Format per milestone: scope, changes, tests/evidence, deviations, tag.
 
+## S3 object store backend and signed URLs (B-2, slices 1-5)
+
+Role: Backend Engineer + Application Security Engineer. Status: Added.
+
+Reason: the object store, the export bundle and the manifest all hold an `ObjectStore`, and the only implementation was
+a local directory, so the deployment story (BLOCKED B-2) was "a bucket, someday". The protocol existed; the second
+implementation did not, and nothing proved the two were interchangeable. Signed URLs had the same gap: an HMAC token
+served by the API, with no way to hand a browser a URL for a private bucket.
+
+Changes:
+- `packages/runlog/src/runlog/s3store.py` (new): `S3ObjectStore`, the same protocol over an S3 API. Immutable put is a
+  conditional put (`If-None-Match: *`); `append` is a read-concat-write under `If-Match` on the ETag, retried, plus a
+  per-key in-process lock; `list` keeps the local store's path meaning rather than S3's string-prefix meaning; a bad
+  bucket or endpoint fails at construction (`head_bucket`).
+- `s3signing.py` (new): `S3UrlSigner`, presigned GET URLs, V4 signature pinned, seven-day ceiling, `check_key` first.
+- `storefactory.py` (new): `open_store` / `open_signer` read one value, `MEMORYLAB_OBJECT_STORE` (a directory path, or
+  `s3://bucket`), plus `MEMORYLAB_S3_ENDPOINT` and the standard AWS variables; a value that is neither is refused at
+  start. `ingest` and `api` entrypoints both go through it; the local path is unchanged and does not import boto3.
+- `tests/test_store_contract.py` (new): the shared behaviour stated once and parametrised over both stores, including
+  eight threads appending to one key. `tests/test_s3store.py`, `tests/test_s3signing.py`, `tests/test_storefactory.py`
+  (new) cover the S3-only cases; `tests/test_store.py` keeps what has no meaning for a bucket.
+- `moto[server]` added as a runlog dev dependency: the contract suite runs against an S3 API in-process, so it needs no
+  Docker and runs on every push. `MEMORYLAB_S3_TEST_ENDPOINT` points the same suite at a real MinIO or S3.
+
+Verification: runlog 235 passed (contract suite 14, S3 store 11, signer 9, factory 14), `ruff` and `mypy --strict`
+clean, ingest 75 passed, api 31 passed (767 skipped without Supabase), `uv lock --check` clean, osv-scanner clean on
+`uv.lock`. The signer test fetches its presigned URL over HTTP and compares the bytes.
+
+Deviations: no MinIO container in CI. The registry APIs for `minio/minio` answer 401 and 404 from here, so the image
+cannot be pinned or confirmed; the in-process S3 server is used instead, which is why the suite can run on every push
+rather than only in the docker job. Recorded in `docs/BLOCKED.md` B-2. Writing the signer test found a real defect in
+its first version: botocore's default signs us-east-1 presigned URLs with the legacy V2 query signature, which MinIO
+and R2 refuse, so the shared client now pins `s3v4`.
+
 ## Experiment statistics (branch `ccr-cdce2714-sgcqry`, after M11)
 
 Role: Data/Backend Engineer + Frontend Engineer. Status: Added.
