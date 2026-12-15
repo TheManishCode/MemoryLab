@@ -1,12 +1,15 @@
 import io
+import os
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from runlog.store import LocalObjectStore
+from runlog.s3store import S3ObjectStore, make_client
+from runlog.store import LocalObjectStore, ObjectStore
 
 from ingest.app import create_app
 from ingest.repository import InMemoryRunRepository
@@ -25,7 +28,7 @@ def png(size: tuple[int, int] = (160, 144), mode: str = "RGB", color: object = (
 @dataclass
 class Env:
     repo: InMemoryRunRepository
-    store: LocalObjectStore
+    store: ObjectStore
     service: IngestService
     client: TestClient
     now: list[float]
@@ -58,14 +61,43 @@ def ev(type_: str, step: int = 0, **data: Any) -> dict[str, Any]:
     return {"type": type_, "step": step, "data": data}
 
 
-def make_env(tmp_path, limits: Limits | None = None) -> Env:  # type: ignore[no-untyped-def]
+def make_env(tmp_path, limits: Limits | None = None, store: ObjectStore | None = None) -> Env:  # type: ignore[no-untyped-def]
     repo = InMemoryRunRepository()
-    store = LocalObjectStore(tmp_path / "objects")
+    store = store if store is not None else LocalObjectStore(tmp_path / "objects")
     now = [1_000_000.0]
     service = IngestService(repo, store, SECRET, limits=limits, clock=lambda: now[0])
     return Env(repo, store, service, TestClient(create_app(service), raise_server_exceptions=False), now)
 
 
-@pytest.fixture()
-def env(tmp_path) -> Env:  # type: ignore[no-untyped-def]
-    return make_env(tmp_path)
+@pytest.fixture(scope="session")
+def s3_endpoint() -> Iterator[str]:
+    """An S3 API in this process, so the whole ingest suite runs against a bucket without Docker; set
+    MEMORYLAB_S3_TEST_ENDPOINT to point it at a real S3-compatible server instead."""
+    override = os.environ.get("MEMORYLAB_S3_TEST_ENDPOINT")
+    if override:
+        yield override
+        return
+    from moto.server import ThreadedMotoServer
+
+    server = ThreadedMotoServer(ip_address="127.0.0.1", port=0, verbose=False)
+    server.start()
+    host, port = server.get_host_and_port()
+    try:
+        yield f"http://{host}:{port}"
+    finally:
+        server.stop()
+
+
+def bucket_store(endpoint: str) -> S3ObjectStore:
+    client = make_client(endpoint_url=endpoint, region=os.environ.get("AWS_REGION") or "us-east-1",
+                         access_key=os.environ.get("AWS_ACCESS_KEY_ID") or "test",
+                         secret_key=os.environ.get("AWS_SECRET_ACCESS_KEY") or "test")
+    name = f"memorylab-{uuid.uuid4().hex[:16]}"
+    client.create_bucket(Bucket=name)
+    return S3ObjectStore(name, client=client)
+
+
+@pytest.fixture(params=["local", "s3"])
+def env(request: pytest.FixtureRequest, tmp_path, s3_endpoint: str) -> Env:  # type: ignore[no-untyped-def]
+    """Every ingest test runs against both stores: the service holds an `ObjectStore` and must not care which."""
+    return make_env(tmp_path, store=bucket_store(s3_endpoint) if request.param == "s3" else None)

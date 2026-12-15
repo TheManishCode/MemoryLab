@@ -40,14 +40,15 @@ def forms(key: str) -> list[bytes]:
 def haystack(env, run_id: str, extra: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:  # type: ignore[no-untyped-def]
     """Every byte the system stored or emitted about the run."""
     out: list[tuple[str, bytes]] = list(extra)
-    for path in sorted(p for p in env.store.root.rglob("*") if p.is_file()):
-        data = path.read_bytes()
-        out.append((str(path.relative_to(env.store.root)), data))
-        if path.name.endswith(".zst"):
-            out.append((path.name + " (decompressed)", zstd.decompress(data)))
-        if path.suffix == ".zip":
+    for key in sorted(env.store.list("")):                  # the store's own view, so this holds for a bucket too
+        data = env.store.get(key)
+        name = key.rsplit("/", 1)[-1]
+        out.append((key, data))
+        if name.endswith(".zst"):
+            out.append((key + " (decompressed)", zstd.decompress(data)))
+        if name.endswith(".zip"):
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                out += [(f"{path.name}:{n}", z.read(n)) for n in z.namelist()]
+                out += [(f"{key}:{n}", z.read(n)) for n in z.namelist()]
     out.append(("repository", repr((env.repo.runs, env.repo.index, env.repo.memory_rows)).encode()))
     return out
 
@@ -56,9 +57,9 @@ def leaks(key: str, stuff: list[tuple[str, bytes]]) -> list[str]:
     return sorted({name for name, data in stuff for needle in forms(key) if needle in data})
 
 
-def run_leaky_loop(tmp_path, caplog, *, key: str, worker_redacts: bool):  # type: ignore[no-untyped-def]
+def run_leaky_loop(store, caplog, *, key: str, worker_redacts: bool):  # type: ignore[no-untyped-def]
     caplog.set_level(logging.DEBUG)
-    env = make_env(tmp_path)
+    env = make_env(None, store=store)
     run_id = str(uuid.uuid4())
     env.repo.register(run_id)
     sent: list[tuple[str, bytes]] = []
@@ -100,8 +101,8 @@ def run_leaky_loop(tmp_path, caplog, *, key: str, worker_redacts: bool):  # type
     return env, run_id, result, closed, sent, redactor, caplog
 
 
-def test_the_key_appears_nowhere_when_the_worker_redacts(tmp_path, caplog) -> None:  # type: ignore[no-untyped-def]
-    env, run_id, result, closed, sent, redactor, caplog = run_leaky_loop(tmp_path, caplog, key=ODD_KEY, worker_redacts=True)
+def test_the_key_appears_nowhere_when_the_worker_redacts(env, caplog) -> None:  # type: ignore[no-untyped-def]
+    env, run_id, result, closed, sent, redactor, caplog = run_leaky_loop(env.store, caplog, key=ODD_KEY, worker_redacts=True)
     assert result.state == "failed" and closed.status_code == 200
     stuff = haystack(env, run_id, [*sent, ("logs", caplog.text.encode()), ("result", repr(result).encode())])
     assert len(stuff) > 8                                                    # segments, manifest, bundle and its entries, repo...
@@ -112,8 +113,8 @@ def test_the_key_appears_nowhere_when_the_worker_redacts(tmp_path, caplog) -> No
     assert ODD_KEY not in bundle.read("events.jsonl").decode() and ODD_KEY not in bundle.read("memory/history.jsonl").decode()
 
 
-def test_a_pattern_matching_key_is_also_caught_by_ingest_if_the_worker_forgets(tmp_path, caplog) -> None:  # type: ignore[no-untyped-def]
-    env, run_id, result, closed, sent, _, caplog = run_leaky_loop(tmp_path, caplog, key=PATTERN_KEY, worker_redacts=False)
+def test_a_pattern_matching_key_is_also_caught_by_ingest_if_the_worker_forgets(env, caplog) -> None:  # type: ignore[no-untyped-def]
+    env, run_id, result, closed, sent, _, caplog = run_leaky_loop(env.store, caplog, key=PATTERN_KEY, worker_redacts=False)
     assert closed.status_code == 200
     on_the_wire = leaks(PATTERN_KEY, sent)
     assert on_the_wire                                                       # the worker leaked it to ingest...
@@ -121,10 +122,10 @@ def test_a_pattern_matching_key_is_also_caught_by_ingest_if_the_worker_forgets(t
     assert env.service.redactor.hits >= 1
 
 
-def test_negative_control_an_unknown_unpatterned_key_that_the_worker_did_not_redact_is_stored(tmp_path, caplog) -> None:  # type: ignore[no-untyped-def]
+def test_negative_control_an_unknown_unpatterned_key_that_the_worker_did_not_redact_is_stored(env, caplog) -> None:  # type: ignore[no-untyped-def]
     """Proves the search can fail: with no worker-side knowledge of a pattern-less key, ingest cannot
     know it, so it lands in the log. The worker-side Redactor is what protects such keys."""
-    env, run_id, _, closed, sent, _, caplog = run_leaky_loop(tmp_path, caplog, key=ODD_KEY, worker_redacts=False)
+    env, run_id, _, closed, sent, _, caplog = run_leaky_loop(env.store, caplog, key=ODD_KEY, worker_redacts=False)
     assert leaks(ODD_KEY, haystack(env, run_id, [])) != []
     assert closed.status_code == 200
     assert leaks(ODD_KEY, sent) != []
@@ -137,11 +138,10 @@ def test_logs_from_the_worker_and_ingest_loggers_are_scrubbed(caplog: pytest.Log
     assert PATTERN_KEY not in caplog.text and "[REDACTED]" in caplog.text
 
 
-def test_httpx_debug_logging_never_shows_the_ingest_token(tmp_path, caplog) -> None:  # type: ignore[no-untyped-def]
+def test_httpx_debug_logging_never_shows_the_ingest_token(env, caplog) -> None:  # type: ignore[no-untyped-def]
     caplog.set_level(logging.DEBUG)
     for name in ("httpx", "httpcore"):
         logging.getLogger(name).setLevel(logging.DEBUG)
-    env = make_env(tmp_path)
     rid = env.run()
     token = env.token(rid)
     client = TestClient(env.client.app)
