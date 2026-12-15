@@ -185,3 +185,12 @@ def test_a_bad_bucket_name_is_refused() -> None:
     for name in ("", "A", "a", "a b", "bucket/with/slash", "-leading"):
         with pytest.raises(StoreError):
             S3ObjectStore(name, client=FakeS3())
+
+
+def test_the_shared_client_signs_with_v4(s3_endpoint: str) -> None:
+    """The store, the presigning signer and the test suite all build their client here; V4 is what MinIO and R2 accept,
+    and botocore's default would sign us-east-1 with the legacy V2 query signature."""
+    from runlog.s3store import make_client
+
+    client = make_client(endpoint_url=s3_endpoint, region="us-east-1", access_key="test", secret_key="test")
+    assert client.meta.config.signature_version == "s3v4"

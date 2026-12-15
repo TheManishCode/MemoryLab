@@ -52,6 +52,16 @@ Processes now also include ingest (`uvicorn --factory ingest.main:build`; `MEMOR
 - Docker available; gVisor (`runsc`) not installed. Supabase CLI 3.0.0 at `~/.local/bin/supabase` (DECISIONS M6-0).
 - No `.env` (no model key): real-model checks are NOT RUN (BLOCKED.md B-1).
 
+## Running the object-store contract against a real bucket
+
+The store contract (`packages/runlog/tests/test_store_contract.py`, `test_artifacts_contract.py`) runs against an
+in-process S3 server by default, so it needs no Docker and runs on every push. To run the same suite against a real
+S3-compatible endpoint (MinIO, S3), point it there with credentials in the standard variables; the suite builds its
+client through `make_client`, the same one a deployment uses, so the signing path is the production one:
+
+    MEMORYLAB_S3_TEST_ENDPOINT=http://127.0.0.1:9000 AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
+      uv run pytest packages/runlog/tests -q
+
 ## Gotchas
 - PyBoy child is spawned: guard entry points with `if __name__ == "__main__":`.
 - Changing the fixture ROM changes every hash and the golden trace; see packages/games/fixture/README.md.

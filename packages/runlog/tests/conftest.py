@@ -3,10 +3,9 @@ import os
 import uuid
 from collections.abc import Callable, Iterator
 
-import boto3
 import pytest
 
-from runlog.s3store import S3ObjectStore
+from runlog.s3store import S3ObjectStore, make_client
 from runlog.store import LocalObjectStore, ObjectStore
 
 MakeStore = Callable[..., ObjectStore]
@@ -68,8 +67,12 @@ def make_store(request: pytest.FixtureRequest, tmp_path, s3_endpoint: str) -> Ma
 
         return local
 
-    client = boto3.client("s3", endpoint_url=s3_endpoint, aws_access_key_id="test",
-                          aws_secret_access_key="test", region_name="us-east-1")
+    # The client comes from the same factory a deployment uses, so the suite exercises the production signing path, and
+    # the credentials come from the environment when they are set: against a real MinIO or S3 the defaults are wrong.
+    client = make_client(endpoint_url=s3_endpoint,
+                         region=os.environ.get("AWS_REGION") or "us-east-1",
+                         access_key=os.environ.get("AWS_ACCESS_KEY_ID") or "test",
+                         secret_key=os.environ.get("AWS_SECRET_ACCESS_KEY") or "test")
 
     def s3(**kw: int) -> ObjectStore:
         bucket = f"memorylab-{uuid.uuid4().hex[:16]}"
