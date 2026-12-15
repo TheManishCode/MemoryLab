@@ -4,7 +4,7 @@ no default for the JWKS URL or the orchestrator token, so a misconfigured deploy
 import os
 
 from fastapi import FastAPI
-from runlog.store import LocalObjectStore
+from runlog.storefactory import open_store
 
 from .accounts_client import HttpAccounts
 from .app import create_app
@@ -36,5 +36,5 @@ def build() -> FastAPI:
         session_checker=GoTrueSessionChecker(settings.auth_url, settings.auth_apikey),
         auth_gateway=GoTrueGateway(settings.auth_url, settings.auth_apikey),
         mail_jobs=MailJobs(pepper=settings.log_pepper),
-        store=LocalObjectStore(os.environ["MEMORYLAB_OBJECT_STORE"]),
+        store=open_store(os.environ["MEMORYLAB_OBJECT_STORE"]),
         signer=LocalUrlSigner(settings.public_api_url, settings.blob_signing_secret) if settings.blob_signing_secret else None)
