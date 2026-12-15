@@ -18,7 +18,7 @@ dependencies = [
 labharness = "labharness.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "hypothesis>=6", "ruff>=0.8", "mypy>=1.13"]
+dev = ["pytest>=8", "hypothesis>=6.170.33", "ruff>=0.8", "mypy>=1.13"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/labharness"]
