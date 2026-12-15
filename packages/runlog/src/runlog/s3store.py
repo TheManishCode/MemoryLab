@@ -115,8 +115,11 @@ class S3ObjectStore:
         return True
 
     def list(self, prefix: str) -> list[str]:
-        """Keys under `prefix` as a path, plus `prefix` itself when it is an object (the local store's meaning)."""
-        prefix = check_key(prefix) if prefix else ""
+        """Keys under `prefix` as a path, plus `prefix` itself when it is an object (the local store's meaning).
+
+        A trailing slash is accepted and means the same thing, because the local store has always accepted it and
+        callers build prefixes by concatenation (`f"runs/{run_id}/frames/"`); a key never ends in one."""
+        prefix = check_key(prefix.rstrip("/")) if prefix else ""
         keys: list[str] = []
         token: str | None = None
         while True:

@@ -1,11 +1,15 @@
 import itertools
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
+import boto3
 import pytest
 
-from runlog.store import LocalObjectStore
+from runlog.s3store import S3ObjectStore
+from runlog.store import LocalObjectStore, ObjectStore
+
+MakeStore = Callable[..., ObjectStore]
 
 
 @pytest.fixture()
@@ -50,3 +54,26 @@ def s3_endpoint() -> Iterator[str]:
         yield f"http://{host}:{port}"
     finally:
         server.stop()
+
+
+@pytest.fixture(params=["local", "s3"])
+def make_store(request: pytest.FixtureRequest, tmp_path, s3_endpoint: str) -> MakeStore:  # type: ignore[no-untyped-def]
+    """A fresh, isolated store per call: a new directory locally, a new bucket on the S3 side."""
+    counter = iter(range(10_000))
+
+    if request.param == "local":
+
+        def local(**kw: int) -> ObjectStore:
+            return LocalObjectStore(tmp_path / f"o{next(counter)}", **kw)
+
+        return local
+
+    client = boto3.client("s3", endpoint_url=s3_endpoint, aws_access_key_id="test",
+                          aws_secret_access_key="test", region_name="us-east-1")
+
+    def s3(**kw: int) -> ObjectStore:
+        bucket = f"memorylab-{uuid.uuid4().hex[:16]}"
+        client.create_bucket(Bucket=bucket)
+        return S3ObjectStore(bucket, client=client, **kw)
+
+    return s3

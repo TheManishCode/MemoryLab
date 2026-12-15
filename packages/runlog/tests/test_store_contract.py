@@ -11,39 +11,11 @@ directory, so `put("runs/a")` next to `runs/a/x.json` is an S3-only case and is 
 """
 
 import threading
-import uuid
-from collections.abc import Callable
 
-import boto3
 import pytest
 
-from runlog.s3store import S3ObjectStore
-from runlog.store import AlreadyExists, BadKey, LocalObjectStore, NotFound, ObjectStore, TooLarge
-
-MakeStore = Callable[..., ObjectStore]
-
-
-@pytest.fixture(params=["local", "s3"])
-def make_store(request: pytest.FixtureRequest, tmp_path, s3_endpoint: str) -> MakeStore:  # type: ignore[no-untyped-def]
-    """A fresh, isolated store per call: a new directory locally, a new bucket on the S3 side."""
-    counter = iter(range(10_000))
-
-    if request.param == "local":
-
-        def local(**kw: int) -> ObjectStore:
-            return LocalObjectStore(tmp_path / f"o{next(counter)}", **kw)
-
-        return local
-
-    client = boto3.client("s3", endpoint_url=s3_endpoint, aws_access_key_id="test",
-                          aws_secret_access_key="test", region_name="us-east-1")
-
-    def s3(**kw: int) -> ObjectStore:
-        bucket = f"memorylab-{uuid.uuid4().hex[:16]}"
-        client.create_bucket(Bucket=bucket)
-        return S3ObjectStore(bucket, client=client, **kw)
-
-    return s3
+from conftest import MakeStore
+from runlog.store import AlreadyExists, BadKey, NotFound, TooLarge
 
 
 def test_put_get_exists_list_delete(make_store: MakeStore) -> None:
@@ -69,6 +41,14 @@ def test_list_means_a_path_not_a_string_prefix(make_store: MakeStore) -> None:
     assert store.list("runs/a") == ["runs/a/x.json"]                # never runs/abc or runs/a2
     assert len(store.list("")) == 3
 
+
+def test_list_accepts_a_trailing_slash(make_store: MakeStore) -> None:
+    """`list("runs/a/")` means the same as `list("runs/a")`: the export path asks for a directory it builds by
+    concatenation, and the local store has always accepted the slash."""
+    store = make_store()
+    store.put("runs/a/x.json", b"1")
+    store.put("runs/a/sub/y.json", b"2")
+    assert store.list("runs/a/") == store.list("runs/a") == ["runs/a/sub/y.json", "runs/a/x.json"]
 
 def test_objects_are_immutable_unless_overwrite_is_explicit(make_store: MakeStore) -> None:
     store = make_store()
