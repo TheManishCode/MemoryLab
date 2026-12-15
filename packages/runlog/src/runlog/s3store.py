@@ -6,8 +6,12 @@ discovered later:
 - `put(overwrite=False)` is a conditional put (`If-None-Match: *`), so an immutable object stays immutable without a
   read-then-write race. A store that ignores the condition cannot be used safely; the conformance test fails on it.
 - `append` is a read-concat-write with an `If-Match` condition on the object's ETag, retried when another writer wins
-  the race. S3 has no append, so one append costs a GET plus a PUT of the whole object. The run log appends one small
-  batch at a time, which keeps the object small, but the cost is linear in the object's size, not in the batch.
+  the race. S3 has no append, so one append costs a GET plus a PUT of the whole object: the cost is linear in the
+  object's size, not in the batch. The run log bounds that by sealing a segment every 1000 events, so a tail object
+  stays around 65 KB, but the *count* is what a deployment pays: one append per step, two round trips each. Measured
+  against an S3 API on loopback, an append costs about 4.5 ms and stays flat as the tail grows; over a WAN at 30 ms
+  round trip, a 2000-step run spends roughly two minutes in log appends alone. That is a cost to know before choosing a
+  bucket for the log, not a defect: the local store appends in place.
 
 `list(prefix)` keeps the local store's *path* meaning, not S3's string-prefix meaning: `list("runs/a")` returns what
 is under `runs/a/` plus `runs/a` itself when that is an object, never a sibling such as `runs/abc`.
