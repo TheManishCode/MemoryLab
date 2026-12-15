@@ -13,7 +13,12 @@ discovered later:
 is under `runs/a/` plus `runs/a` itself when that is an object, never a sibling such as `runs/abc`.
 """
 
+import random
 import re
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import boto3  # type: ignore[import-untyped]
@@ -32,6 +37,7 @@ _BUCKET = re.compile(r"[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]")
 _NOT_FOUND = frozenset({"NoSuchKey", "404", "NotFound"})
 _PRECONDITION = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict", "409"})
 APPEND_RETRIES = 8
+BACKOFF_S = 0.02
 
 
 def _code(exc: ClientError) -> str:
@@ -51,6 +57,8 @@ class S3ObjectStore:
             raise StoreError("max_object_bytes must be positive")
         self.bucket = bucket
         self.max_object_bytes = max_object_bytes
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
         self._client: Any = client if client is not None else boto3.session.Session(
             aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=region,
         ).client("s3", endpoint_url=endpoint_url)
@@ -121,10 +129,26 @@ class S3ObjectStore:
         except ClientError as exc:
             raise StoreError(f"delete {key} failed: {_code(exc)}") from None
 
+    @contextmanager
+    def _key_lock(self, key: str) -> Iterator[None]:
+        with self._locks_guard:
+            lock = self._locks.setdefault(key, threading.Lock())
+        with lock:
+            yield
+
     def append(self, key: str, data: bytes) -> int:
-        """Append and return the byte offset where `data` starts. Read-concat-write, retried on a lost race."""
+        """Append and return the byte offset where `data` starts.
+
+        Two layers, because one is not enough: an in-process lock per key, so this process never races itself (the same
+        guarantee the local store gives with its lock), and the If-Match condition with a jittered retry, so another
+        process cannot lose or interleave bytes. Contention with another process that never yields ends in StoreError
+        after APPEND_RETRIES; the run log is single-writer per key by design, so that is a fault, not a workload."""
         key = check_key(key)
-        for _ in range(APPEND_RETRIES):
+        with self._key_lock(key):
+            return self._append_locked(key, data)
+
+    def _append_locked(self, key: str, data: bytes) -> int:
+        for attempt in range(APPEND_RETRIES):
             body, etag = self._read_for_append(key)
             if len(body) + len(data) > self.max_object_bytes:
                 raise TooLarge(key)
@@ -135,7 +159,8 @@ class S3ObjectStore:
                     self._client.put_object(Bucket=self.bucket, Key=key, Body=body + data, IfMatch=etag)
             except ClientError as exc:
                 if _code(exc) in _PRECONDITION:
-                    continue                                   # another writer appended first: re-read and retry
+                    time.sleep(min(BACKOFF_S * 2 ** attempt, 0.25) * (0.5 + random.random()))  # another writer won
+                    continue
                 raise StoreError(f"append {key} failed: {_code(exc)}") from None
             return len(body)
         raise StoreError(f"append {key} lost the write race {APPEND_RETRIES} times")
