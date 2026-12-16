@@ -2,7 +2,8 @@
 
 Living document. The threat model and controls are in the architecture plan; this file records
 concrete findings, rules and evidence as they arise. Evidence for the launch checklist is
-indexed in `docs/LAUNCH.md`.
+indexed in `docs/LAUNCH.md`; the control-to-test map, including what has no test, is
+[`SECURITY-EVIDENCE.md`](SECURITY-EVIDENCE.md).
 
 ## Rules in force
 
