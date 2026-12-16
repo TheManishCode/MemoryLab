@@ -24,8 +24,10 @@ lab from the game's own memory, never reported by the agent.
 | Command line | `packages/cli` |
 | Database, containers, compose stack | `infra/` |
 
-The specification (architecture, API, wireframes, security plan) is the long document at the repository root. Design decisions are in
-[`docs/DECISIONS.md`](docs/DECISIONS.md), the security design and its evidence in [`docs/SECURITY.md`](docs/SECURITY.md).
+**Start with [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)**: one page on the parts, how a run moves through them, and
+the rules the design is built around. The full specification (architecture, API, wireframes, security plan) is the long
+document at the repository root. Design decisions are in [`docs/DECISIONS.md`](docs/DECISIONS.md), the security design
+and its evidence in [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ## Quickstart
 
