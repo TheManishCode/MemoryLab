@@ -2,6 +2,31 @@
 
 Format per milestone: scope, changes, tests/evidence, deviations, tag.
 
+## The event log stops rewriting its tail (ii)
+
+Role: Backend Engineer. Status: Changed.
+
+Reason: a bucket paid a read-concat-write for every step of a run. `S3ObjectStore.append` read the whole unsealed tail
+and wrote it back with one more line, which is 2.02 requests per event, all of them against an object that grows as the
+run goes. It works in a test and dominates a long run.
+
+Changes:
+- `eventlog.py`: the unsealed part of a segment is one object per append, `runs/{id}/events/{segment:06d}/{batch:06d}.jsonl`,
+  written with a single conditional put. Sealing compresses the writer's in-memory buffer (bounded by `segment_size`)
+  and deletes the batches. A batch that would cross the segment boundary is split, so a segment still holds exactly
+  `segment_size` events.
+- `ObjectStore` gains `delete_many` (a loop locally, one `DeleteObjects` per 1000 keys on a bucket) and loses `append`,
+  with its `If-Match` retry, per-key lock cache and backoff.
+- The reader accepts both shapes: the per-batch objects, and the single tail object a run written before this has. A
+  resumed writer adopts a legacy tail as one batch.
+
+Verification: `test_s3_request_cost.py` measures 561 requests for 546 events, 1.03 per event, down from 1105 and 2.02,
+with 6 GETs instead of 552; the test holds the bound at 1.2 per event and separately asserts almost nothing is read
+back. `test_eventlog_contract.py` (new) pins the seal boundary, a restart, the legacy shape and the sealed checksum on
+both stores. runlog 258 passed, ingest 123, api 31, cli 93, ruff and `mypy --strict` clean.
+
+Deviations: none.
+
 ## The export path and the browser end of a bucket (B-2 follow-up, after slices 1-5)
 
 Role: Backend Engineer + Frontend Engineer + Release Engineer. Status: Added / Changed.
