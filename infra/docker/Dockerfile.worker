@@ -23,10 +23,11 @@ RUN set -e; d=$(find /install -type d -path '*sdl2dll/dll' | head -1); \
 FROM python:3.14-slim
 LABEL memorylab.owner="memorylab" memorylab.role="sandbox-worker"
 # pip is a build tool: the runtime image does not carry it (or its vendored copies of msgpack, urllib3 and friends, which scanners report)
-# --only-upgrade zlib1g: the base image can lag Debian's security repository (scanners report the gap until the base is rebuilt)
+# --only-upgrade: the base image can lag Debian's security repository (scanners report the gap until the base is rebuilt).
+# The shadow tools (passwd, login: CVE-2026-150246) and zlib1g are what have lagged so far.
 # hadolint ignore=DL3008 # one Debian security update, taken as published
 RUN python -m pip uninstall -y pip \
-    && apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g && rm -rf /var/lib/apt/lists/* \
+    && apt-get update && apt-get install -y --no-install-recommends --only-upgrade zlib1g passwd login && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 worker && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin worker
 COPY --from=build /install /usr/local
 COPY packages/games/fixture/bundle.json packages/games/fixture/fixture.gb packages/games/fixture/fixture.state packages/games/fixture/fixture.statemap.json /opt/games/fixture/

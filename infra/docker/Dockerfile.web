@@ -14,10 +14,11 @@ FROM node:26-slim
 LABEL memorylab.owner="memorylab" memorylab.role="web"
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 # npm, npx and corepack are build tools (and carry their own dependency tree that scanners report): the runtime image runs `node server.js` only
-# The base image can lag Debian security updates. Upgrade only these installed runtime packages.
+# The base image can lag Debian security updates. Upgrade only these installed runtime packages: the shadow tools
+# (passwd, login: CVE-2026-150246), zlib1g, and the libc and zstd the runtime links.
 # hadolint ignore=DL3008 # use the published Debian security updates, not a stale exact pin
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends --only-upgrade zlib1g libc-bin libc6 libzstd1 \
+    && apt-get install -y --no-install-recommends --only-upgrade zlib1g libc-bin libc6 libzstd1 passwd login \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 WORKDIR /app
