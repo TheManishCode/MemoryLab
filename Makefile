@@ -2,7 +2,7 @@
 BIN := $(CURDIR)/.venv/bin
 PKGS := packages/labharness packages/runlog services/ingest services/egressproxy services/dockerproxy services/worker services/orchestrator services/api services/accounts packages/cli
 
-.PHONY: sync test lint secrets gate web images smoke replay-smoke launch
+.PHONY: sync test lint secrets gate web images smoke replay-smoke launch demo
 sync:
 	uv sync --all-packages --all-groups
 
@@ -27,7 +27,7 @@ web:
 	cd apps/web && npx playwright test
 
 gate: export MEMORYLAB_REQUIRE_DB=1
-gate: lint test web secrets replay-smoke
+gate: lint test web secrets replay-smoke demo        # demo is the reviewer's path: if it rots, the gate says so
 
 # Launch readiness (docs/LAUNCH.md): build every image, then boot the whole stack from infra/compose.yaml and play a scripted run and a
 # fork through the CLI, with the header, hardening and key-leak checks. Needs `supabase start --workdir infra` and Docker.
@@ -41,3 +41,15 @@ replay-smoke:
 	$(BIN)/python scripts/replay_smoke.py
 
 launch: images smoke
+
+# The five-minute path: no services, no account, no key. Records a scripted run in the bundled game, verifies it by
+# re-executing the recorded actions in the emulator, records the same run with memory switched off, and compares the
+# two. Writes into build/demo/, which is gitignored.
+demo:
+	@test -x $(BIN)/python || { echo "no venv yet: run 'uv sync --all-packages --all-groups' first"; exit 1; }
+	@mkdir -p build/demo && rm -f build/demo/*.zip
+	$(BIN)/python -m runlog demo --game packages/games/fixture --out build/demo/run.zip
+	$(BIN)/python -m runlog verify build/demo/run.zip --game packages/games/fixture
+	$(BIN)/python -m runlog demo --game packages/games/fixture --out build/demo/no-memory.zip --no-memory
+	$(BIN)/python -m runlog compare-demo build/demo/run.zip build/demo/no-memory.zip
+	@echo "wrote build/demo/run.zip and build/demo/no-memory.zip"

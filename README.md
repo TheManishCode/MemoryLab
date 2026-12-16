@@ -59,7 +59,15 @@ export MEMORYLAB_API_URL=http://127.0.0.1:8000 MEMORYLAB_AUTH_URL=http://127.0.0
 
 ### Try a replay without an account
 
-From the clone, run `uv sync --locked --package runlog`, then:
+One command, no account, no key and no services:
+
+```bash
+make demo
+```
+
+It records a scripted run in the bundled game, verifies it by re-executing the recorded actions, records the same run
+with memory switched off, and prints the comparison: reads, writes, rejected calls and score for each. The two archives
+land in `build/demo/`. The same steps by hand:
 
 ```bash
 .venv/bin/python -m runlog demo --game packages/games/fixture --out demo.zip
