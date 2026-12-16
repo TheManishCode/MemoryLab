@@ -1,8 +1,11 @@
 """Append-only event log: gapless `seq`, JSONL segments sealed (zstd) every 1000 events.
 
-Layout (plan): runs/{run_id}/events/{segment:06d}.jsonl.zst for sealed segments; the unsealed
-tail is runs/{run_id}/events/{segment:06d}.jsonl; runs/{run_id}/events/segments.json lists sealed
-segments with their sha256 so readers detect tampering or corruption.
+Layout: runs/{run_id}/events/{segment:06d}.jsonl.zst for sealed segments; the unsealed part of a
+segment is one object per append, runs/{run_id}/events/{segment:06d}/{batch:06d}.jsonl, so writing a
+batch is a single conditional put instead of a read-concat-write of everything written so far;
+runs/{run_id}/events/segments.json lists sealed segments with their sha256 so readers detect
+tampering or corruption. A run written before the per-batch layout has a single tail object
+`{segment:06d}.jsonl` instead; the reader still reads that, and a resumed writer converts it.
 """
 
 import hashlib
@@ -15,7 +18,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .events import RUN_ID, Event, EventRejected, canonical, parse_line, validate_payload
-from .store import NotFound, ObjectStore
+from .store import AlreadyExists, NotFound, ObjectStore
 
 SEGMENT_SIZE = 1000
 MAX_SEGMENT_BYTES = 80 * 1024 * 1024
@@ -88,22 +91,54 @@ class EventLogWriter:
         self._segment = (sealed[-1]["segment"] + 1) if sealed else 1
         self.next_seq = (sealed[-1]["last_seq"] + 1) if sealed else 1
         self._tail_count = 0
+        self._batch = 0                     # how many batch objects this segment already has
+        self._segment_offset = 0            # bytes written into this segment, for IndexEntry offsets
+        # The unsealed segment, in memory, so sealing does not read the batches back: it is bounded by
+        # `segment_size` events (about 150 KB), and the batch objects are what makes it durable.
+        self._segment_buffer = bytearray()
         self._reconcile_tail()
 
     # ---- recovery ---------------------------------------------------------------------
-    def _tail_key(self) -> str:
-        return f"{self._prefix}{_name(self._segment)}.jsonl"
+    def _batch_prefix(self, segment: int) -> str:
+        return f"{self._prefix}{_name(segment)}/"
+
+    def _batch_key(self, segment: int, batch: int) -> str:
+        return f"{self._batch_prefix(segment)}{batch:06d}.jsonl"
+
+    def _legacy_tail_key(self, segment: int) -> str:
+        """Where the unsealed part of a segment lived before the per-batch layout."""
+        return f"{self._prefix}{_name(segment)}.jsonl"
+
+    def _batches(self, segment: int) -> list[str]:
+        return [k for k in self.store.list(self._batch_prefix(segment)) if k.endswith(".jsonl")]
+
+    def _tail_bytes(self, segment: int) -> bytes:
+        """Everything unsealed in `segment`, in order, whether it was written per batch or as one object."""
+        keys = self._batches(segment)
+        if keys:
+            return b"".join(self.store.get(k) for k in keys)
+        try:
+            return self.store.get(self._legacy_tail_key(segment))
+        except NotFound:
+            return b""
 
     def _reconcile_tail(self) -> None:
-        key = self._tail_key()
-        if not self.store.exists(key):
+        raw = self._tail_bytes(self._segment)
+        if not raw:
             return
-        raw = self.store.get(key)
+        keys = self._batches(self._segment)
+        if not keys:                       # a run written before the per-batch layout: adopt it as one batch
+            self.store.put(self._batch_key(self._segment, 0), raw)
+            self.store.delete(self._legacy_tail_key(self._segment))
+            keys = [self._batch_key(self._segment, 0)]
         events = [parse_line(line) for line in raw.decode().splitlines()]
         for i, e in enumerate(events):
             if e.seq != self.next_seq + i or e.run_id != self.run_id:
                 raise LogCorrupt("tail segment is not contiguous")
         self._tail_count = len(events)
+        self._segment_offset = len(raw)
+        self._batch = len(keys)
+        self._segment_buffer = bytearray(raw)
         self.next_seq += len(events)
         if self._tail_count >= self.segment_size:  # crashed after the last append, before sealing finished
             self._seal_tail()
@@ -117,21 +152,58 @@ class EventLogWriter:
                 validate_payload(type_, step, data)
             events: list[Event] = []
             index: list[IndexEntry] = []
-            for type_, step, data in items:
-                event = Event(self.next_seq, self.run_id, step, self._clock(), type_, data)
-                line = (canonical(event.to_obj()) + "\n").encode()
-                offset = self.store.append(self._tail_key(), line)
-                events.append(event)
-                index.append(IndexEntry(event.seq, type_, step, event.ts, self._segment, offset))
-                self.next_seq += 1
-                self._tail_count += 1
+            at = 0
+            while at < len(items):
+                # A segment holds exactly `segment_size` events, so a batch that would cross the boundary is split:
+                # the seal is what bounds the object a reader has to decompress, and what keeps a long append from
+                # writing one huge segment.
+                room = max(1, self.segment_size - self._tail_count)
+                chunk = items[at:at + room]
+                batch_events, batch_index = self._append_batch(chunk)
+                events += batch_events
+                index += batch_index
+                at += len(chunk)
                 if self._tail_count >= self.segment_size:
                     self._seal_tail()
             return events, index
 
+    def _append_batch(self, items: Sequence[tuple[str, int, dict[str, Any]]]) -> tuple[list[Event], list[IndexEntry]]:
+        events: list[Event] = []
+        lines: list[bytes] = []
+        offsets: list[int] = []
+        at = self._segment_offset
+        for type_, step, data in items:
+            event = Event(self.next_seq, self.run_id, step, self._clock(), type_, data)
+            line = (canonical(event.to_obj()) + "\n").encode()
+            events.append(event)
+            lines.append(line)
+            offsets.append(at)
+            at += len(line)
+            self.next_seq += 1
+        payload = b"".join(lines)
+        self._write_batch(payload)
+        self._segment_buffer += payload
+        self._tail_count += len(events)
+        index = [IndexEntry(e.seq, e.type, e.step, e.ts, self._segment, offset)
+                 for e, offset in zip(events, offsets, strict=True)]
+        return events, index
+
+    def _write_batch(self, payload: bytes) -> None:
+        """One conditional put: a retried batch is idempotent, and a crash cannot leave a half-written batch."""
+        key = self._batch_key(self._segment, self._batch)
+        try:
+            self.store.put(key, payload)
+        except AlreadyExists:
+            if self.store.get(key) != payload:
+                raise LogCorrupt("a batch was rewritten with different content") from None
+            return
+        self._batch += 1
+        self._segment_offset += len(payload)
+
     def _seal_tail(self) -> None:
-        key = self._tail_key()
-        raw = self.store.get(key)
+        raw = bytes(self._segment_buffer)
+        if not raw:
+            return
         events = [parse_line(line) for line in raw.decode().splitlines()]
         sealed_key = f"{self._prefix}{_name(self._segment)}.jsonl.zst"
         compressed = zstd.compress(raw)
@@ -144,9 +216,13 @@ class EventLogWriter:
                                          "last_seq": events[-1].seq, "count": len(events),
                                          "sha256": hashlib.sha256(stored).hexdigest(), "bytes": len(stored)})
         self.store.put(self._prefix + "segments.json", canonical(self._index).encode(), overwrite=True)
-        self.store.delete(key)
+        self.store.delete_many(self._batches(self._segment))      # one request per 1000 batches on a bucket
+        self.store.delete(self._legacy_tail_key(self._segment))   # a converted run leaves nothing behind
         self._segment += 1
         self._tail_count = 0
+        self._batch = 0
+        self._segment_offset = 0
+        self._segment_buffer = bytearray()
 
     def close(self) -> None:
         """Seal the partial tail and refuse further appends."""
@@ -164,6 +240,17 @@ class EventLogReader:
     def __init__(self, store: ObjectStore, run_id: str) -> None:
         self.store, self.run_id = store, run_id
         self._prefix = _prefix(run_id)
+
+    def _tail_bytes(self, segment: int) -> bytes:
+        """The unsealed part of `segment`: one object per batch, or the single object a run written before that has."""
+        prefix = f"{self._prefix}{_name(segment)}/"
+        keys = [k for k in self.store.list(prefix) if k.endswith(".jsonl")]
+        if keys:
+            return b"".join(self.store.get(k) for k in keys)
+        try:
+            return self.store.get(f"{self._prefix}{_name(segment)}.jsonl")
+        except NotFound:
+            return b""
 
     def _segment_events(self, segment: int, raw: bytes) -> list[Event]:
         try:
@@ -191,9 +278,8 @@ class EventLogReader:
                 if e.seq > after_seq:
                     yield e
         tail_segment = (index["segments"][-1]["segment"] + 1) if index["segments"] else 1
-        try:
-            tail = self.store.get(f"{self._prefix}{_name(tail_segment)}.jsonl")
-        except NotFound:
+        tail = self._tail_bytes(tail_segment)
+        if not tail:
             return
         for e in self._segment_events(tail_segment, tail):
             if expected is not None and e.seq != expected:

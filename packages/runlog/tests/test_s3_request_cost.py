@@ -3,8 +3,9 @@
 The event log appends one batch per step, and `S3ObjectStore.append` is a read-concat-write, so every step costs a GET
 and a PUT of the whole tail. That is invisible in a unit test and expensive on a long run, so this module counts the
 requests a real run makes and holds the number where it is: the per-batch layout (which writes one object per batch and
-never reads before writing) has to bring this count down, and this test is the before number: a 120-step run writes
-546 events and costs 1105 requests, 2.02 per event, every one of them a GET or a PUT of the whole tail object.
+never reads before writing) brought it down: a 120-step run writes 546 events and now costs 561 requests, 1.03 per
+event, one PUT per append and almost no reads (it was 1105 requests and 2.02 per event, a GET and a PUT of the whole
+tail object each time).
 """
 
 import collections
@@ -54,6 +55,8 @@ def test_one_step_costs_one_append_of_two_requests(counted_store, game_bundle) -
     events = len(list(EventLogReader(store, run_id).iter_events()))
     puts, gets = client.calls["put_object"], client.calls["get_object"]
     assert puts + gets == sum(client.calls[n] for n in ("put_object", "get_object"))   # the tail path is all of it
-    # The read-concat-write path: at least one GET and one PUT per append, plus the sealed segment and the index.
+    # One PUT per append and nothing read back: sealing uses the writer's own buffer, and the batches go in one
+    # DeleteObjects per 1000. A read-concat-write per append would put this back above 2.
     assert puts + gets >= events, "an append cannot cost less than one request per event"
-    assert (puts + gets) / events <= 2.5, "the per-event request count grew: the append path is doing more work"
+    assert (puts + gets) / events <= 1.2, "the per-event request count grew: the append path is doing more work"
+    assert gets <= 10, f"{gets} GETs for {events} events: something is reading the log back"

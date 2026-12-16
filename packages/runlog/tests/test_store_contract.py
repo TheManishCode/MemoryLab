@@ -42,6 +42,16 @@ def test_list_means_a_path_not_a_string_prefix(make_store: MakeStore) -> None:
     assert len(store.list("")) == 3
 
 
+def test_delete_many_removes_what_exists_and_ignores_what_does_not(make_store: MakeStore) -> None:
+    store = make_store()
+    store.put("runs/a/x", b"1")
+    store.put("runs/a/y", b"2")
+    store.put("runs/b/z", b"3")
+    store.delete_many(["runs/a/x", "runs/a/y", "runs/a/never-there"])
+    assert store.list("runs/a") == [] and store.list("runs/b") == ["runs/b/z"]
+    store.delete_many([])                                                    # nothing to do is not an error
+
+
 def test_list_accepts_a_trailing_slash(make_store: MakeStore) -> None:
     """`list("runs/a/")` means the same as `list("runs/a")`: the export path asks for a directory it builds by
     concatenation, and the local store has always accepted the slash."""

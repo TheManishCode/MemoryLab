@@ -27,7 +27,8 @@ def test_segments_seal_every_n_events_with_checksums(store, run_id, clock) -> No
     w = EventLogWriter(store, run_id, clock=clock, segment_size=3)
     w.append(items(7))
     keys = sorted(k for k in store.list(f"runs/{run_id}/events"))
-    assert [k.rsplit("/", 1)[1] for k in keys] == ["000001.jsonl.zst", "000002.jsonl.zst", "000003.jsonl", "segments.json"]
+    assert keys == [f"runs/{run_id}/events/000001.jsonl.zst", f"runs/{run_id}/events/000002.jsonl.zst",
+                    f"runs/{run_id}/events/000003/000000.jsonl", f"runs/{run_id}/events/segments.json"]
     idx = load_index(store, run_id)
     assert [(s["first_seq"], s["last_seq"], s["count"]) for s in idx["segments"]] == [(1, 3, 3), (4, 6, 3)]
     assert len(zstd.decompress(store.get(keys[0])).splitlines()) == 3
@@ -37,7 +38,7 @@ def test_segments_seal_every_n_events_with_checksums(store, run_id, clock) -> No
 def test_index_offsets_point_at_the_event_lines(store, run_id, clock) -> None:  # type: ignore[no-untyped-def]
     w = EventLogWriter(store, run_id, clock=clock, segment_size=100)
     events, index = w.append(items(5))
-    raw = store.get(f"runs/{run_id}/events/000001.jsonl")
+    raw = store.get(f"runs/{run_id}/events/000001/000000.jsonl")
     for e, ix in zip(events, index, strict=True):
         line = raw[ix.offset:].split(b"\n", 1)[0].decode()
         assert json.loads(line)["seq"] == e.seq == ix.seq and ix.segment == 1 and ix.type == "obs"
@@ -85,11 +86,11 @@ def test_resume_after_a_restart_continues_the_sequence(store, run_id, clock) -> 
 def test_a_full_tail_left_by_a_crash_is_sealed_on_resume(store, run_id, clock) -> None:  # type: ignore[no-untyped-def]
     big = EventLogWriter(store, run_id, clock=clock, segment_size=1000)
     big.append(items(3))                                                          # 3 events, tail never sealed
-    tail = store.get(f"runs/{run_id}/events/000001.jsonl")
+    tail = store.get(f"runs/{run_id}/events/000001/000000.jsonl")
     store.put(f"runs/{run_id}/events/000001.jsonl.zst", zstd.compress(tail))      # crash after writing the sealed copy
     w = EventLogWriter(store, run_id, clock=clock, segment_size=3)
     assert w.next_seq == 4 and [s["count"] for s in load_index(store, run_id)["segments"]] == [3]
-    assert not store.exists(f"runs/{run_id}/events/000001.jsonl")                 # tail removed
+    assert store.list(f"runs/{run_id}/events/000001") == []                       # tail batches removed
     w.append(items(1, 3))
     assert [e.seq for e in EventLogReader(store, run_id).iter_events()] == [1, 2, 3, 4]
 
@@ -130,7 +131,7 @@ def test_missing_and_reordered_segments_are_detected(store, run_id, clock) -> No
 
 def test_dropped_tail_line_makes_a_gap(store, run_id, clock) -> None:  # type: ignore[no-untyped-def]
     build(store, run_id, clock, n=8)                       # tail holds seq 7,8
-    tail = f"runs/{run_id}/events/000003.jsonl"
+    tail = f"runs/{run_id}/events/000003/000000.jsonl"
     lines = store.get(tail).splitlines(keepends=True)
     store.put(tail, lines[1], overwrite=True)               # leaves only seq 8 after seq 6
     with pytest.raises(LogCorrupt, match="gap"):
@@ -142,9 +143,25 @@ def test_another_runs_events_are_refused(store, run_id, clock) -> None:  # type:
     other = str(uuid.uuid4())
     EventLogWriter(store, other, clock=clock).append(items(2))
     EventLogWriter(store, run_id, clock=clock).append(items(2))
-    store.put(f"runs/{run_id}/events/000001.jsonl", store.get(f"runs/{other}/events/000001.jsonl"), overwrite=True)
+    store.put(f"runs/{run_id}/events/000001/000000.jsonl", store.get(f"runs/{other}/events/000001/000000.jsonl"),
+              overwrite=True)
     with pytest.raises(LogCorrupt):
         list(EventLogReader(store, run_id).iter_events())
+
+
+def test_a_run_written_before_the_per_batch_layout_is_still_readable(store, run_id, clock) -> None:  # type: ignore[no-untyped-def]
+    w = EventLogWriter(store, run_id, clock=clock, segment_size=1000)
+    w.append(items(3))
+    legacy = store.get(f"runs/{run_id}/events/000001/000000.jsonl")
+    store.delete(f"runs/{run_id}/events/000001/000000.jsonl")
+    store.put(f"runs/{run_id}/events/000001.jsonl", legacy)                       # the shape an older writer left
+    assert [e.seq for e in EventLogReader(store, run_id).iter_events()] == [1, 2, 3]
+    resumed = EventLogWriter(store, run_id, clock=clock, segment_size=1000)       # adopts it as one batch
+    assert resumed.next_seq == 4
+    assert store.list(f"runs/{run_id}/events/000001") == [f"runs/{run_id}/events/000001/000000.jsonl"]
+    assert not store.exists(f"runs/{run_id}/events/000001.jsonl")
+    resumed.append(items(1, 3))
+    assert [e.seq for e in EventLogReader(store, run_id).iter_events()] == [1, 2, 3, 4]
 
 
 def test_garbage_in_the_index_or_tail_is_corruption_not_a_crash(store, run_id, clock) -> None:  # type: ignore[no-untyped-def]

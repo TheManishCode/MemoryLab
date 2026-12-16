@@ -22,7 +22,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -145,6 +145,23 @@ class S3ObjectStore:
         if prefix and self.exists(prefix):
             keys.append(prefix)
         return sorted(keys)
+
+    def delete_many(self, keys: Sequence[str]) -> None:
+        """One `DeleteObjects` per 1000 keys: sealing a segment must not cost a request per batch."""
+        batch: Sequence[dict[str, str]] = []
+        for key in keys:
+            batch = [*batch, {"Key": check_key(key)}]
+            if len(batch) == 1000:
+                self._delete_batch(batch)
+                batch = []
+        if batch:
+            self._delete_batch(batch)
+
+    def _delete_batch(self, batch: Sequence[dict[str, str]]) -> None:
+        try:
+            self._client.delete_objects(Bucket=self.bucket, Delete={"Objects": batch, "Quiet": True})
+        except ClientError as exc:
+            raise StoreError(f"delete failed: {_code(exc) or type(exc).__name__}") from None
 
     def delete(self, key: str) -> None:
         key = check_key(key)
