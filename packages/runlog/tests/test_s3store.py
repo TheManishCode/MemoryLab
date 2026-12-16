@@ -3,7 +3,6 @@ behaviour. The same contract against a real MinIO server is the docker-marked co
 
 import hashlib
 import io
-import uuid
 from typing import Any
 
 import pytest
@@ -145,34 +144,6 @@ def test_a_bad_key_and_an_oversized_object_are_refused_before_any_call(store: S3
     assert fake.calls == []                              # refused before the upload, not after
 
 
-def test_append_returns_the_offset_and_grows_the_object(store: S3ObjectStore) -> None:
-    assert store.append("log", b"abcde") == 0            # creates the object
-    assert store.append("log", b"fghij") == 5
-    assert store.get("log") == b"abcdefghij"
-
-
-def test_append_refuses_past_the_size_cap(fake: FakeS3) -> None:
-    small = S3ObjectStore(BUCKET, client=fake, max_object_bytes=10)
-    assert small.append("log", b"abcde") == 0
-    assert small.append("log", b"fghij") == 5
-    with pytest.raises(TooLarge):
-        small.append("log", b"k")
-
-
-def test_append_retries_when_another_writer_wins(store: S3ObjectStore, fake: FakeS3) -> None:
-    store.append("log", b"one")
-    fake.fail_put_once = "PreconditionFailed"            # the first write loses the race
-    assert store.append("log", b"two") == 3
-    assert store.get("log") == b"onetwo"
-
-
-def test_append_gives_up_after_repeated_races(store: S3ObjectStore, fake: FakeS3) -> None:
-    store.append("log", b"one")
-    fake.always_fail_put = "PreconditionFailed"          # no writer ever wins
-    with pytest.raises(StoreError):
-        store.append("log", b"x")
-
-
 def test_an_unreachable_bucket_fails_at_start(fake: FakeS3) -> None:
     def broken(**_: Any) -> dict[str, Any]:
         raise _client_error("NoSuchBucket")
@@ -191,21 +162,7 @@ def test_a_bad_bucket_name_is_refused() -> None:
 def test_the_shared_client_signs_with_v4(s3_endpoint: str) -> None:
     """The store, the presigning signer and the test suite all build their client here; V4 is what MinIO and R2 accept,
     and botocore's default would sign us-east-1 with the legacy V2 query signature."""
-    from runlog.s3store import make_client
 
     client = make_client(endpoint_url=s3_endpoint, region="us-east-1", access_key="test", secret_key="test")
     assert client.meta.config.signature_version == "s3v4"
 
-
-def test_the_per_key_lock_map_stays_bounded(s3_endpoint: str, monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    """A long-lived process appends to one key per log segment for every run it handles; the map must not grow forever."""
-    from runlog import s3store
-
-    monkeypatch.setattr(s3store, "LOCK_CACHE_SIZE", 4)
-    client = make_client(endpoint_url=s3_endpoint, region="us-east-1", access_key="test", secret_key="test")
-    bucket = f"memorylab-{uuid.uuid4().hex[:16]}"
-    client.create_bucket(Bucket=bucket)
-    store = S3ObjectStore(bucket, client=client)
-    for i in range(12):
-        assert store.append(f"runs/a/logs/{i:04d}.jsonl", b"line\n") == 0
-    assert len(store._locks) <= 4

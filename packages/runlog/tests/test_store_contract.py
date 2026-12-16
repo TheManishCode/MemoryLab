@@ -10,7 +10,6 @@ has no meaning for a bucket. One difference cannot be expressed here: a filesyst
 directory, so `put("runs/a")` next to `runs/a/x.json` is an S3-only case and is tested in test_s3store.py.
 """
 
-import threading
 
 import pytest
 
@@ -77,39 +76,12 @@ def test_keys_are_validated_before_anything_is_written(make_store: MakeStore) ->
             store.put(key, b"x")
 
 
-def test_the_size_cap_applies_to_put_and_to_append(make_store: MakeStore) -> None:
+def test_the_size_cap_applies_to_put(make_store: MakeStore) -> None:
     store = make_store(max_object_bytes=10)
     with pytest.raises(TooLarge):
         store.put("big", b"x" * 11)
-    assert store.append("log", b"abcde") == 0
-    assert store.append("log", b"fghij") == 5
+    store.put("small", b"x" * 10)
+    assert store.get("small") == b"x" * 10
     with pytest.raises(TooLarge):
-        store.append("log", b"k")
-    assert store.get("log") == b"abcdefghij"
+        store.put("bigger", b"x" * 11)
 
-
-def test_append_returns_the_offset_where_the_data_starts(make_store: MakeStore) -> None:
-    store = make_store()
-    assert store.append("log", b"abcde") == 0
-    assert store.append("log", b"fghij") == 5
-    assert store.append("log", b"!") == 10
-    assert store.get("log") == b"abcdefghij!"
-
-
-def test_concurrent_appends_do_not_lose_or_interleave_bytes(make_store: MakeStore) -> None:
-    """Eight writers, fifty appends each: 400 whole lines, none lost, none torn. The local store serialises per key in
-    the process; the S3 store relies on the ETag condition and its retry, which is the mapping that has to hold."""
-    store = make_store()
-
-    def worker(n: int) -> None:
-        for i in range(50):
-            store.append("log", f"{n}:{i:03d}\n".encode())
-
-    threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    lines = store.get("log").decode().splitlines()
-    assert len(lines) == 400 and all(len(line) == 5 for line in lines)
-    assert len(set(lines)) == 400

@@ -1,29 +1,22 @@
 """S3-compatible object store: the same contract as `LocalObjectStore`, over an S3 API.
 
-Two of the six calls are not one-to-one with a filesystem and each costs something, documented here rather than
-discovered later:
+Two calls are not one-to-one with a filesystem and each costs something, documented here rather than discovered later:
 
 - `put(overwrite=False)` is a conditional put (`If-None-Match: *`), so an immutable object stays immutable without a
   read-then-write race. A store that ignores the condition cannot be used safely; the conformance test fails on it.
-- `append` is a read-concat-write with an `If-Match` condition on the object's ETag, retried when another writer wins
-  the race. S3 has no append, so one append costs a GET plus a PUT of the whole object: the cost is linear in the
-  object's size, not in the batch. The run log bounds that by sealing a segment every 1000 events, so a tail object
-  stays around 65 KB, but the *count* is what a deployment pays: one append per step, two round trips each. Measured
-  against an S3 API on loopback, an append costs about 4.5 ms and stays flat as the tail grows; over a WAN at 30 ms
-  round trip, a 2000-step run spends roughly two minutes in log appends alone. That is a cost to know before choosing a
-  bucket for the log, not a defect: the local store appends in place.
+- `delete_many(keys)` is one `DeleteObjects` per 1000 keys. Deleting one key at a time is fine for a single object and
+  wrong for a sweep: sealing an event-log segment deletes every batch object in it.
+
+There is no `append`: S3 cannot append, and a read-concat-write per write made every step of a run cost a GET plus a PUT
+of a growing object (measured at 2.02 requests per event). The run log writes one object per batch instead, and the
+store keeps to what a bucket does well.
 
 `list(prefix)` keeps the local store's *path* meaning, not S3's string-prefix meaning: `list("runs/a")` returns what
 is under `runs/a/` plus `runs/a` itself when that is an object, never a sibling such as `runs/abc`.
 """
 
-import random
 import re
-import threading
-import time
-from collections import OrderedDict
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from typing import Any
 
 import boto3  # type: ignore[import-untyped]
@@ -42,9 +35,6 @@ from .store import (
 _BUCKET = re.compile(r"[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]")
 _NOT_FOUND = frozenset({"NoSuchKey", "404", "NotFound"})
 _PRECONDITION = frozenset({"PreconditionFailed", "412", "ConditionalRequestConflict", "409"})
-APPEND_RETRIES = 8
-LOCK_CACHE_SIZE = 64
-BACKOFF_S = 0.02
 
 
 def make_client(*, endpoint_url: str | None = None, region: str | None = None,
@@ -77,10 +67,6 @@ class S3ObjectStore:
             raise StoreError("max_object_bytes must be positive")
         self.bucket = bucket
         self.max_object_bytes = max_object_bytes
-        # One lock per key being appended, kept in insertion order and bounded: a long-lived process appends to one key
-        # per log segment for every run it handles, so an unbounded map would grow for the life of the process.
-        self._locks: OrderedDict[str, threading.Lock] = OrderedDict()
-        self._locks_guard = threading.Lock()
         self._client: Any = client if client is not None else make_client(
             endpoint_url=endpoint_url, region=region, access_key=access_key, secret_key=secret_key)
         try:
@@ -169,58 +155,3 @@ class S3ObjectStore:
             self._client.delete_object(Bucket=self.bucket, Key=key)      # idempotent: a missing key is not an error
         except ClientError as exc:
             raise StoreError(f"delete {key} failed: {_code(exc)}") from None
-
-    @contextmanager
-    def _key_lock(self, key: str) -> Iterator[None]:
-        with self._locks_guard:
-            lock = self._locks.get(key)
-            if lock is None:
-                lock = threading.Lock()
-                self._locks[key] = lock
-                while len(self._locks) > LOCK_CACHE_SIZE:
-                    oldest, oldest_lock = next(iter(self._locks.items()))
-                    if oldest_lock.locked():          # never evict a lock someone is holding: it would not exclude them
-                        break
-                    del self._locks[oldest]
-        with lock:
-            yield
-
-    def append(self, key: str, data: bytes) -> int:
-        """Append and return the byte offset where `data` starts.
-
-        Two layers, because one is not enough: an in-process lock per key, so this process never races itself (the same
-        guarantee the local store gives with its lock), and the If-Match condition with a jittered retry, so another
-        process cannot lose or interleave bytes. Contention with another process that never yields ends in StoreError
-        after APPEND_RETRIES; the run log is single-writer per key by design, so that is a fault, not a workload."""
-        key = check_key(key)
-        with self._key_lock(key):
-            return self._append_locked(key, data)
-
-    def _append_locked(self, key: str, data: bytes) -> int:
-        for attempt in range(APPEND_RETRIES):
-            body, etag = self._read_for_append(key)
-            if len(body) + len(data) > self.max_object_bytes:
-                raise TooLarge(key)
-            try:
-                if etag is None:
-                    self._client.put_object(Bucket=self.bucket, Key=key, Body=body + data, IfNoneMatch="*")
-                else:
-                    self._client.put_object(Bucket=self.bucket, Key=key, Body=body + data, IfMatch=etag)
-            except ClientError as exc:
-                if _code(exc) in _PRECONDITION:
-                    time.sleep(min(BACKOFF_S * 2 ** attempt, 0.25) * (0.5 + random.random()))  # another writer won
-                    continue
-                raise StoreError(f"append {key} failed: {_code(exc)}") from None
-            return len(body)
-        raise StoreError(f"append {key} lost the write race {APPEND_RETRIES} times")
-
-    def _read_for_append(self, key: str) -> tuple[bytes, str | None]:
-        try:
-            got: dict[str, Any] = self._client.get_object(Bucket=self.bucket, Key=key)
-        except ClientError as exc:
-            if _code(exc) in _NOT_FOUND:
-                return b"", None
-            raise StoreError(f"append {key}: read failed: {_code(exc)}") from None
-        body: bytes = got["Body"].read()
-        etag = got.get("ETag")
-        return body, str(etag) if etag else None

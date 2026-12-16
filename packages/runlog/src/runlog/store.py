@@ -7,9 +7,7 @@ anything that resolves outside its root.
 import os
 import re
 import secrets
-import threading
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -57,19 +55,16 @@ class ObjectStore(Protocol):
     def delete_many(self, keys: Sequence[str]) -> None:
         """Delete what exists and ignore what does not. One call, so a bucket can do it in one request."""
         ...
-    def append(self, key: str, data: bytes) -> int: ...
 
 
 class LocalObjectStore:
-    """Directory-backed store. Writes are atomic (temp file + link/rename); `append` is
-    serialised per key within the process."""
+    """Directory-backed store. Writes are atomic (temp file + link/rename), so a reader never sees a half-written
+    object."""
 
     def __init__(self, root: str | Path, max_object_bytes: int = DEFAULT_MAX_OBJECT_BYTES) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.max_object_bytes = max_object_bytes
-        self._locks: dict[str, threading.Lock] = {}
-        self._guard = threading.Lock()
 
     def _path(self, key: str) -> Path:
         check_key(key)
@@ -77,13 +72,6 @@ class LocalObjectStore:
         if self.root not in path.parents:
             raise BadKey("invalid key")
         return path
-
-    @contextmanager
-    def _lock(self, key: str) -> Iterator[None]:
-        with self._guard:
-            lock = self._locks.setdefault(key, threading.Lock())
-        with lock:
-            yield
 
     def put(self, key: str, data: bytes, *, overwrite: bool = False) -> None:
         if len(data) > self.max_object_bytes:
@@ -128,16 +116,3 @@ class LocalObjectStore:
     def delete_many(self, keys: Sequence[str]) -> None:
         for key in keys:
             self.delete(key)
-
-    def append(self, key: str, data: bytes) -> int:
-        """Append and return the byte offset where `data` starts."""
-        path = self._path(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock(key), open(path, "ab") as fh:
-            offset = fh.tell()
-            if offset + len(data) > self.max_object_bytes:
-                raise TooLarge(key)
-            fh.write(data)
-            fh.flush()
-            os.fsync(fh.fileno())
-            return offset
