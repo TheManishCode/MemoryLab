@@ -214,3 +214,19 @@ def test_compare_arms_will_not_overwrite_a_recorded_arm(tmp_path, capsys) -> Non
     assert main(["compare-arms", "--game", str(game), "--out", str(out)]) == 1
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is False and report["problems"]
+
+
+def test_bench_json_reports_the_numbers_it_measured(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    assert main(["bench", "--game", str(game), "--steps", "5", "--bucket-steps", "4", "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True and report["kind"] == "bench"
+    assert report["local"]["steps"] == 5 and report["local"]["bundle_bytes"] > 0
+    assert report["bucket"]["requests"] >= report["bucket"]["events"]
+
+
+def test_bench_prints_a_table_by_default(capsys) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    assert main(["bench", "--game", str(game), "--steps", "4", "--bucket-steps", "3"]) == 0
+    printed = capsys.readouterr().out
+    assert "measured by this command" in printed and "per event" in printed

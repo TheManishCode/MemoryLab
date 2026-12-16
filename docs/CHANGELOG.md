@@ -1,5 +1,34 @@
 # Changelog
 
+## The measurements, made again by a target (`make bench`)
+
+Role: Backend Engineer. Status: Added.
+
+Reason: the request cost of an append, the size of an export against the 64 MiB object cap and the cost of an append on
+a bucket are the evidence behind M13-1 and the object-store notes, and all three were measured by hand. A number that
+only exists in a commit message or a decision record is a number nobody can check, and a reader who cannot check it has
+to take the design on trust.
+
+Changes:
+- `runlog/bench.py` (new): records a 2000-step run on the fixture for the bundle size, the frames in the export and the
+  append cost on the local store, then a 120-step run against an S3 API in this process (moto's server, the same one the
+  contract suite uses) for the request count, its breakdown and the append cost on a bucket. Frames go in at the key the
+  ingest API writes, so the bundle measured here is the bundle a real run produces.
+- `runlog bench --game DIR [--steps N] [--bucket-steps N] [--json]` prints the table; `make bench` runs it. It is not in
+  the gate: it takes about twelve seconds and it is evidence, not a check.
+- `test_bench.py` (new, 5 tests) checks the numbers against the runs they came from: events and appends against the log,
+  the request total against its own breakdown, and a longer run costing more than a short one, which is what separates a
+  measurement from a constant.
+
+Verification: on this machine, `make bench` reports 2000 steps and 6008 events in 7.2 s, 402 frames at about 1478 bytes
+each, a 0.46 MiB export against the 64 MiB cap (241 bytes per step), a local append median of 0.10 ms, and on a bucket
+451 requests over 120 steps (3.76 per step, 1.23 per event, of which 26 frame uploads) with an append median of 3.3 ms.
+The earlier hand figures for the same quantities were about 1.5 KB per frame and about 4.5 ms per append on loopback;
+the bucket number is the one that moved, and it is measured, not estimated.
+
+Deviations: the bucket arm runs against an S3 API in this process, not a real MinIO or S3 endpoint (B-2), and the model
+is scripted, so these are the costs of recording, not of a model.
+
 ## The two arms of the memory question, in one command (`make compare`)
 
 Role: Backend Engineer. Status: Added.

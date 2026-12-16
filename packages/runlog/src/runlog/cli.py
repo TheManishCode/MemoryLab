@@ -14,6 +14,8 @@ from labharness.bundle import GameBundle, load_bundle
 from labharness.constants import semantics_sha256
 from labharness.errors import BundleError, HarnessError
 
+from .bench import BUCKET_STEPS, LONG_STEPS, run_bench
+from .bench import render as render_bench
 from .bundle import BundleReport, verify_bundle
 from .compare_arms import ComparisonError, compare_arms, record_arms, render
 from .compare_demo import DemoComparisonError, compare_demos
@@ -72,7 +74,27 @@ def main(argv: list[str] | None = None) -> int:
     arms.add_argument("--game", type=Path, required=True, help="bundled MemoryLab fixture directory")
     arms.add_argument("--out", type=Path, required=True, help="directory to write both exports into")
     arms.add_argument("--json", action="store_true", help="machine-readable report instead of the table")
+    bench = sub.add_parser("bench", help="measure what a recorded run costs: requests, bundle size, append")
+    bench.add_argument("--game", type=Path, required=True, help="bundled MemoryLab fixture directory")
+    bench.add_argument("--steps", type=int, default=LONG_STEPS, help="steps for the local run")
+    bench.add_argument("--bucket-steps", type=int, default=BUCKET_STEPS, help="steps for the bucket run")
+    bench.add_argument("--json", action="store_true", help="machine-readable report instead of the table")
     args = parser.parse_args(argv)
+    if args.cmd == "bench":
+        try:
+            result = run_bench(args.game, steps=args.steps, bucket_steps=args.bucket_steps)
+        except ImportError:
+            result = {
+                "ok": False,
+                "problems": ["the bucket arm needs the development dependencies: uv sync --all-packages --all-groups"],
+            }
+        except (OSError, ValueError) as exc:
+            result = {"ok": False, "problems": [str(exc)]}
+        if result["ok"] and not args.json:
+            print(render_bench(result))
+        else:
+            print(json.dumps(result, indent=1, sort_keys=True))
+        return 0 if result["ok"] else 1
     if args.cmd == "compare-arms":
         try:
             paths = record_arms(args.game, args.out)

@@ -114,6 +114,21 @@ two arms side by side, and every number in the table is read from that arm's own
 It also fails when the arms stop differing, so a memory regression turns the gate red instead of printing a table that
 no longer says anything. Scripted arms demonstrate the memory path, not model performance.
 
+### The numbers behind the design
+
+Three decisions in `docs/DECISIONS.md` rest on measurements: what a recorded step costs a bucket in requests, how big
+an export of a long run is against the 64 MiB object cap, and how long an append takes. `make bench` makes each
+measurement again on this machine and prints what it got, so none of those numbers has to be taken on trust:
+
+```bash
+make bench
+```
+
+It records a 2000-step run on the fixture for the bundle size, the frames and the append cost on the local store, and a
+120-step run against an S3 API in this process for the request cost, the puts and gets and the append cost on a bucket.
+It needs the development dependencies and is not part of the gate: it is slower than the rest and it is evidence, not a
+check.
+
 ### Verify a downloaded run
 
 `memorylab runs export <run-id>` prints the archive's checked SHA-256. Use that

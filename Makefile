@@ -2,7 +2,7 @@
 BIN := $(CURDIR)/.venv/bin
 PKGS := packages/labharness packages/runlog services/ingest services/egressproxy services/dockerproxy services/worker services/orchestrator services/api services/accounts packages/cli
 
-.PHONY: sync test lint secrets gate web images smoke replay-smoke launch demo compare
+.PHONY: sync test lint secrets gate web images smoke replay-smoke launch demo compare bench
 sync:
 	uv sync --all-packages --all-groups
 
@@ -60,3 +60,10 @@ compare:
 	@test -x $(BIN)/python || { echo "no venv yet: run 'uv sync --all-packages --all-groups' first"; exit 1; }
 	@mkdir -p build/compare && rm -f build/compare/*.zip
 	$(BIN)/python -m runlog compare-arms --game packages/games/fixture --out build/compare
+
+# The numbers the store's design rests on, measured again on this machine: what a step costs a bucket in requests, the
+# size of an export against the 64 MiB object cap, and the cost of an append. Not in the gate: it is slower than the
+# rest and it is evidence, not a check.
+bench:
+	@test -x $(BIN)/python || { echo "no venv yet: run 'uv sync --all-packages --all-groups' first"; exit 1; }
+	$(BIN)/python -m runlog bench --game packages/games/fixture
