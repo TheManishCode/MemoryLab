@@ -278,11 +278,44 @@ def make_settings(**kw: Any) -> Settings:
     return Settings(jwks_url="http://unused.invalid/jwks", db_url=API_DB_URL, issuer=None, **kw)
 
 
+@pytest.fixture(scope="session")
+def s3_endpoint() -> Iterator[str]:
+    """An S3 API in this process, so a route can be tested against a bucket without Docker; set
+    MEMORYLAB_S3_TEST_ENDPOINT to point it at a real S3-compatible server instead."""
+    override = os.environ.get("MEMORYLAB_S3_TEST_ENDPOINT")
+    if override:
+        yield override
+        return
+    from moto.server import ThreadedMotoServer
+
+    server = ThreadedMotoServer(ip_address="127.0.0.1", port=0, verbose=False)
+    server.start()
+    host, port = server.get_host_and_port()
+    try:
+        yield f"http://{host}:{port}"
+    finally:
+        server.stop()
+
+
+def bucket_env(endpoint: str) -> tuple[str, dict[str, str]]:
+    """A fresh bucket and the environment that reaches it: the spec and variables a deployment would set, so a test
+    can build its store and signer through `open_store` / `open_signer` rather than around them."""
+    from runlog.s3store import make_client
+
+    env = {"MEMORYLAB_S3_ENDPOINT": endpoint, "AWS_REGION": os.environ.get("AWS_REGION") or "us-east-1",
+           "AWS_ACCESS_KEY_ID": os.environ.get("AWS_ACCESS_KEY_ID") or "test",
+           "AWS_SECRET_ACCESS_KEY": os.environ.get("AWS_SECRET_ACCESS_KEY") or "test"}
+    name = f"memorylab-{uuid.uuid4().hex[:16]}"
+    make_client(endpoint_url=endpoint, region=env["AWS_REGION"], access_key=env["AWS_ACCESS_KEY_ID"],
+                secret_key=env["AWS_SECRET_ACCESS_KEY"]).create_bucket(Bucket=name)
+    return f"s3://{name}", env
+
+
 @pytest.fixture
 def make_env(admin_conn: psycopg.Connection[dict[str, Any]], tmp_path: Any) -> Iterator[Any]:
     created: list[tuple[Env, Database]] = []
 
-    def build(signer: bool = True, **settings_kw: Any) -> Env:
+    def build(signer: bool = True, store: Any = None, signer_obj: Any = None, **settings_kw: Any) -> Env:
         with_signer = signer
         settings = make_settings(**settings_kw)
         db = Database(API_DB_URL, max_size=4)
@@ -294,9 +327,10 @@ def make_env(admin_conn: psycopg.Connection[dict[str, Any]], tmp_path: Any) -> I
 
         from api.mailjobs import MailJobs
         from api.signing import LocalUrlSigner
-        store = LocalObjectStore(tmp_path / "store")
+        store = store if store is not None else LocalObjectStore(tmp_path / "store")
         clock = [1_000_000.0]                                        # the signer's clock, for expiry tests
-        signer = LocalUrlSigner("http://api.test", b"s" * 40, clock=lambda: clock[0])
+        signer = signer_obj if signer_obj is not None else LocalUrlSigner("http://api.test", b"s" * 40,
+                                                                         clock=lambda: clock[0])
         app = create_app(settings, verifier=verifier, db=db, orchestrator=orch, key_validator=keys, session_checker=sessions, auth_gateway=gateway,
                          accounts=accounts, store=store, signer=signer if with_signer else None,
                          mail_jobs=MailJobs(inline=True),

@@ -92,6 +92,11 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "moto", extra = ["server"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.168" },
@@ -103,6 +108,9 @@ requires-dist = [
     { name = "runlog", editable = "packages/runlog" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "moto", extras = ["server"], specifier = ">=5.0" }]
 
 [[package]]
 name = "ast-serialize"
