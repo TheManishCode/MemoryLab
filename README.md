@@ -96,6 +96,24 @@ side by side, use:
 The comparison requires one archive from each mode and the same game, settings
 and game actions. It reports reads, writes, rejections and score for each.
 
+### What memory changes
+
+`make demo` runs the same script in both modes, so both arms make the same moves. To see memory change what the agent
+does, run:
+
+```bash
+make compare
+```
+
+It records one scenario twice on the same two-step budget. The only difference is memory: the second arm is offered no
+memory tools and gets nothing injected into its prompt. On the first step the agent walks to the marked tile and writes
+down how it got there. On the second it either reads that note and walks east into the next map, or, with nothing to
+recall, repeats the search it already ran and the budget runs out on the tile it already reached. The target prints the
+two arms side by side, and every number in the table is read from that arm's own event log.
+
+It also fails when the arms stop differing, so a memory regression turns the gate red instead of printing a table that
+no longer says anything. Scripted arms demonstrate the memory path, not model performance.
+
 ### Verify a downloaded run
 
 `memorylab runs export <run-id>` prints the archive's checked SHA-256. Use that

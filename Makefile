@@ -2,7 +2,7 @@
 BIN := $(CURDIR)/.venv/bin
 PKGS := packages/labharness packages/runlog services/ingest services/egressproxy services/dockerproxy services/worker services/orchestrator services/api services/accounts packages/cli
 
-.PHONY: sync test lint secrets gate web images smoke replay-smoke launch demo
+.PHONY: sync test lint secrets gate web images smoke replay-smoke launch demo compare
 sync:
 	uv sync --all-packages --all-groups
 
@@ -27,7 +27,7 @@ web:
 	cd apps/web && npx playwright test
 
 gate: export MEMORYLAB_REQUIRE_DB=1
-gate: lint test web secrets replay-smoke demo        # demo is the reviewer's path: if it rots, the gate says so
+gate: lint test web secrets replay-smoke demo compare  # demo and compare are the reviewer's path: if either rots, the gate says so
 
 # Launch readiness (docs/LAUNCH.md): build every image, then boot the whole stack from infra/compose.yaml and play a scripted run and a
 # fork through the CLI, with the header, hardening and key-leak checks. Needs `supabase start --workdir infra` and Docker.
@@ -53,3 +53,10 @@ demo:
 	$(BIN)/python -m runlog demo --game packages/games/fixture --out build/demo/no-memory.zip --no-memory
 	$(BIN)/python -m runlog compare-demo build/demo/run.zip build/demo/no-memory.zip
 	@echo "wrote build/demo/run.zip and build/demo/no-memory.zip"
+
+# What memory changes: the same scenario twice on the same step budget, memory on and off, compared from each arm's own
+# event log. Fails if the arms stop differing, so a memory regression turns the gate red. Writes into build/compare/.
+compare:
+	@test -x $(BIN)/python || { echo "no venv yet: run 'uv sync --all-packages --all-groups' first"; exit 1; }
+	@mkdir -p build/compare && rm -f build/compare/*.zip
+	$(BIN)/python -m runlog compare-arms --game packages/games/fixture --out build/compare

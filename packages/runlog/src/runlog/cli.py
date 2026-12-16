@@ -15,6 +15,7 @@ from labharness.constants import semantics_sha256
 from labharness.errors import BundleError, HarnessError
 
 from .bundle import BundleReport, verify_bundle
+from .compare_arms import ComparisonError, compare_arms, record_arms, render
 from .compare_demo import DemoComparisonError, compare_demos
 from .demo import make_demo
 from .events import parse_line
@@ -65,7 +66,28 @@ def main(argv: list[str] | None = None) -> int:
     compare = sub.add_parser("compare-demo", help="compare memory behaviour in two scripted demos")
     compare.add_argument("first", type=Path)
     compare.add_argument("second", type=Path)
+    arms = sub.add_parser(
+        "compare-arms", help="record the same scripted scenario with and without memory, and compare"
+    )
+    arms.add_argument("--game", type=Path, required=True, help="bundled MemoryLab fixture directory")
+    arms.add_argument("--out", type=Path, required=True, help="directory to write both exports into")
+    arms.add_argument("--json", action="store_true", help="machine-readable report instead of the table")
     args = parser.parse_args(argv)
+    if args.cmd == "compare-arms":
+        try:
+            paths = record_arms(args.game, args.out)
+            comparison = compare_arms(paths["with_memory"], paths["without_memory"])
+        except OSError as exc:
+            comparison = {"ok": False, "problems": [f"could not write both arms ({type(exc).__name__})"]}
+        except (ComparisonError, ValueError) as exc:
+            comparison = {"ok": False, "problems": [str(exc)]}
+        if comparison["ok"] and not args.json:
+            print(render(comparison))
+            print()
+            print(f"wrote {paths['with_memory']} and {paths['without_memory']}")
+        else:
+            print(json.dumps(comparison, indent=1, sort_keys=True))
+        return 0 if comparison["ok"] else 1
     if args.cmd == "compare-demo":
         try:
             comparison = compare_demos(args.first, args.second)

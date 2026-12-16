@@ -1,5 +1,6 @@
 """Generate a small replay with the bundled game and a scripted provider."""
 
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -19,25 +20,12 @@ from .eventlog import EventLogWriter
 from .manifest import build_manifest, seal_manifest
 from .store import LocalObjectStore
 
+DEMO_MODEL_ID = "scripted-replay-demo"
 
-def make_demo(game_dir: Path, output: Path, *, memory_enabled: bool = True) -> dict[str, Any]:
-    if output.exists():
-        raise FileExistsError(output)
-    game = load_bundle(game_dir)
-    if not game.is_fixture or game.game_id != "mlfixture":
-        raise ValueError("the scripted demo requires the bundled MemoryLab fixture")
-    limits = Limits()
-    run_id = str(uuid4())
-    config = RunConfig(
-        "fake",
-        "scripted-replay-demo",
-        "none@1",
-        memory=MemoryConfig(enabled=memory_enabled),
-        caps=Caps(max_steps=2),
-    )
-    preset = get_preset(config.preset_ref)
+
+def demo_script() -> list[ScriptedStep]:
     usage = Usage(input_tokens=0, output_tokens=0)
-    script = [
+    return [
         ScriptedStep(
             (
                 ("press", {"buttons": ["Right"] * 3, "hold_frames": 1}),
@@ -53,6 +41,47 @@ def make_demo(game_dir: Path, output: Path, *, memory_enabled: bool = True) -> d
             usage=usage,
         ),
     ]
+
+
+def make_demo(game_dir: Path, output: Path, *, memory_enabled: bool = True) -> dict[str, Any]:
+    return record_scripted_run(
+        game_dir,
+        output,
+        memory_enabled=memory_enabled,
+        model_id=DEMO_MODEL_ID,
+        script=demo_script(),
+        max_steps=2,
+    )
+
+
+def record_scripted_run(
+    game_dir: Path,
+    output: Path,
+    *,
+    memory_enabled: bool,
+    model_id: str,
+    script: Any,
+    max_steps: int,
+    inject_path: str | None = None,
+) -> dict[str, Any]:
+    """Record one scripted run against the fixture and export it: no server, no provider, no key."""
+    if output.exists():
+        raise FileExistsError(output)
+    game = load_bundle(game_dir)
+    if not game.is_fixture or game.game_id != "mlfixture":
+        raise ValueError("the scripted demo requires the bundled MemoryLab fixture")
+    limits = Limits()
+    run_id = str(uuid4())
+    config = RunConfig(
+        "fake",
+        model_id,
+        "none@1",
+        memory=MemoryConfig(enabled=memory_enabled),
+        caps=Caps(max_steps=max_steps),
+    )
+    if inject_path is not None:
+        config = replace(config, inject_path=inject_path)
+    preset = get_preset(config.preset_ref)
     with TemporaryDirectory(prefix="memorylab-demo-") as scratch:
         store = LocalObjectStore(scratch)
         manifest = build_manifest(

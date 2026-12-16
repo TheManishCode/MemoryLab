@@ -183,3 +183,34 @@ def test_compare_scripted_demos_reports_memory_not_model_performance(tmp_path, c
     disabled.write_bytes(b"not a zip")
     assert main(["compare-demo", str(enabled), str(disabled)]) == 1
     assert json.loads(capsys.readouterr().out)["ok"] is False
+
+
+def test_compare_arms_records_both_arms_and_prints_them(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    out = tmp_path / "arms"
+    assert main(["compare-arms", "--game", str(game), "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "with memory" in printed and "without memory" in printed
+    assert "score" in printed and "not model performance" in printed
+    assert (out / "with-memory.zip").exists() and (out / "without-memory.zip").exists()
+
+
+def test_compare_arms_json_carries_the_numbers_the_table_shows(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    assert main(["compare-arms", "--game", str(game), "--out", str(tmp_path / "arms"), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is True and report["kind"] == "scripted_arms"
+    assert report["with_memory"]["score"] > report["without_memory"]["score"]
+    assert report["with_memory"]["memory"]["writes"] == 1
+    assert report["without_memory"]["memory"]["writes"] == 0
+    assert [row["step"] for row in report["difference"]["by_step"]] == [1, 2]
+
+
+def test_compare_arms_will_not_overwrite_a_recorded_arm(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    game = Path(__file__).resolve().parents[2] / "games" / "fixture"
+    out = tmp_path / "arms"
+    assert main(["compare-arms", "--game", str(game), "--out", str(out)]) == 0
+    capsys.readouterr()
+    assert main(["compare-arms", "--game", str(game), "--out", str(out)]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is False and report["problems"]

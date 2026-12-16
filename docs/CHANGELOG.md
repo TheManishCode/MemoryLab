@@ -1,5 +1,36 @@
 # Changelog
 
+## The two arms of the memory question, in one command (`make compare`)
+
+Role: Backend Engineer. Status: Added.
+
+Reason: `make demo` records both memory modes but runs the same script in each, so the two arms make the same moves and
+reach the same score. That proves the memory tools are wired and that a run replays, and it leaves the project's actual
+claim untested by anything a reader can run: that what the agent remembers changes what it does next.
+
+Changes:
+- `runlog/compare_arms.py` (new): one scenario, recorded twice on the same step budget. The scripted agent branches on
+  what it is given: with memory it writes a route note on step 1, reads it on step 2 and walks east into map 2; without
+  memory it never sees the note, repeats the search it already ran, and ends on the tile it already reached.
+- `runlog compare-arms --game DIR --out DIR [--json]` records both arms, verifies both, and prints them side by side.
+  Every number (steps, score, milestones with the step each was reached, tool calls per step, memory reads, writes and
+  rejections, prompt injections and their character count, model calls, tokens, events) is read from that arm's own
+  event log; the comparison refuses to print if the log and the arm's own verification disagree.
+- `record_scripted_run` in `demo.py` is now shared by both paths, and takes an `inject_path` so the remembered note is
+  the one injected into the prompt.
+- `make compare` runs it into `build/compare/`; the gate now runs `compare` next to `demo`.
+- The comparison fails, non-zero, if the two arms run the same actions or the same score. That is the regression guard:
+  a change that quietly stops memory from mattering turns the gate red.
+
+Verification: `test_compare_arms.py` (new, 8 tests) checks the arms reach different milestones on the same budget
+(score 2 against 1), that every printed number matches an independent count over the arm's events and the arm's own
+verification summary, that the table shows both arms, that only memory differs, and the four refusals (same setting,
+different inputs, identical actions, and a demo that is not a compare arm). `make compare` prints 2 against 1 on the
+fixture, with 7 tool calls against 4 and 77 prompt characters injected against 0.
+
+Deviations: the arms are scripted, so this demonstrates the memory path, not model performance; the printed note says
+so. A real two-arm comparison still needs a provider key (B-1).
+
 Format per milestone: scope, changes, tests/evidence, deviations, tag.
 
 ## The event log stops rewriting its tail (ii)
