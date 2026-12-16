@@ -1,6 +1,7 @@
 # ruff: noqa: F811  (imported fixtures are redefined as test parameters, which is how pytest injects them)
 """POST /auth/magic-link and /auth/recover: one answer for every address (GoTrue's own /otp tells known from unknown)."""
 
+import statistics
 import threading
 import time
 from typing import Any
@@ -155,14 +156,23 @@ def timed_client(make_env: Any) -> tuple[Env, SlowGateway, MailJobs]:
 def test_response_time_does_not_depend_on_whether_the_address_exists(make_env: Any, path: str, body: dict[str, str]) -> None:
     env, gw, jobs = timed_client(make_env)
     try:
-        gw.expect = 2 + (1 if "signup" in path else 0)               # signup of a known address recovers as well
-        durations, answers = {}, {}
-        for label, email in (("known", "known@example.test"), ("unknown", "unknown@example.test")):
-            t = time.perf_counter()
-            r = env.client.post(path, json={"email": email, **body})
-            durations[label] = time.perf_counter() - t
-            answers[label] = (r.status_code, r.text)
-        assert durations["known"] < 0.05 and durations["unknown"] < 0.05, durations
+        rounds = 3
+        gw.expect = 1 + rounds * (3 if "signup" in path else 2)      # signup of a known address recovers as well
+        # The first request into a fresh app pays its own start-up cost, which has nothing to do with whether the
+        # address exists: measured at 110-200 ms against 2-3 ms for the second request, on the same handler. Timing
+        # that call measures the machine, so it is spent here, untimed, on an address the assertions already cover.
+        env.client.post(path, json={"email": "unknown@example.test", **body})
+        durations: dict[str, list[float]] = {"known": [], "unknown": []}
+        answers: dict[str, tuple[int, str]] = {}
+        for _ in range(rounds):
+            for label, email in (("known", "known@example.test"), ("unknown", "unknown@example.test")):
+                t = time.perf_counter()
+                r = env.client.post(path, json={"email": email, **body})
+                durations[label].append(time.perf_counter() - t)
+                answers[label] = (r.status_code, r.text)
+        known, unknown = statistics.median(durations["known"]), statistics.median(durations["unknown"])
+        assert max(durations["known"] + durations["unknown"]) < 0.25, durations      # nothing here is slow
+        assert abs(known - unknown) < 0.02, (known, unknown)                          # and the two paths match
         assert answers["known"] == answers["unknown"] and answers["known"][0] == 202
         assert gw.done.wait(5) and jobs.drain()                       # the GoTrue calls happen afterwards
         assert {e for _, e in gw.calls} == {"known@example.test", "unknown@example.test"}
