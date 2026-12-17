@@ -1,5 +1,29 @@
 # Changelog
 
+## An export at the documented limits (the ceiling run)
+
+Role: Backend Engineer. Status: Added.
+
+Reason: the per-run limits - 200k events, 256 MiB of event data, 3000 frames (M4-10 and the ingest service) - are
+enforced one at a time in unit tests, and nothing recorded a run that fills those budgets and exported it. The claim a
+launch rests on is exactly that one: a maximum-length run still produces an export the store accepts and that verifies
+against its own log, frames and score.
+
+Changes:
+- `test_export_at_the_limits.py` (new): records at the frame budget with a frame captured every step (3000 frames) and
+  exports it, and writes a log to the event budget (200,004 events) in the ingest service's own batch size and exports
+  that. Both go through the same store, export and verification path a real run takes, and both hold the measured size
+  under the 64 MiB object cap with a quarter-of-the-cap bound that fails if the export grows into it.
+- The event-ceiling log is built from the exact event records a real run emits, repeated to the budget, so the shapes,
+  the score computation and the reader are the production ones.
+
+Verification: a run at the 3000-frame ceiling exports 2.50 MiB and verifies; a log at the 200,004-event ceiling exports
+1.60 MiB and verifies. Both are about 3-4% of the cap, which is what the architecture's estimate said they would be, now
+measured. runlog 278 passed (the two ceiling tests add about a minute to the suite), ruff and `mypy --strict` clean.
+
+Deviations: the event-ceiling log repeats a real run's event records rather than running 67,000 emulator steps, because
+the ceiling being tested is the log and export path, not the emulator; the frame-ceiling run is a real 2999-step run.
+
 ## The measurements, made again by a target (`make bench`)
 
 Role: Backend Engineer. Status: Added.
