@@ -1,5 +1,33 @@
 # Changelog
 
+## The documents are checked like code (`make docs-check`)
+
+Role: Backend Engineer. Status: Added.
+
+Reason: `docs/SECURITY-EVIDENCE.md` maps every control to the test that proves it, and the other documents point at files
+the same way. Nothing stopped those references from rotting: rename a test and the index still reads as a claim while
+pointing at nothing, which is worse than no index, because a reviewer has no way to tell. The same pass found two
+references that were already wrong.
+
+Changes:
+- `scripts/check_docs.py` (new): walks every markdown file at the repository root and under `docs/`, extracts every
+  backticked file reference and every `file::test` reference, and fails if a path is not in the tree or the named test is
+  not in that file. A path with a directory in it resolves from the root or by its tail (`orchestrator/main.py` finds
+  `services/orchestrator/src/orchestrator/main.py`); a bare name resolves by filename. Everything is reported in one run.
+  Names that are not repository files - the files inside an exported bundle, the objects inside a run's log, the memory
+  path quoted as a configuration value, the upstream GB Studio paths - are listed with the reason each is quoted, so the
+  exceptions are visible rather than implied.
+- Two references the check found and this fixes: this changelog named the API's stats test without its `services/`
+  and `tests/` directories, and `docs/LAUNCH.md` row 13 still said there was no `ARCHITECTURE.md`, months after there
+  was one.
+- `make docs-check` runs it, and `make gate` runs `docs-check`; `make test` now also runs `scripts/tests`, which nothing
+  was running before, so `test_audit_gate.py` and `test_smoke_diagnostics.py` are in the gate too.
+- `scripts/tests/test_check_docs.py` (new, 6 tests): the real documents resolve; a missing file, a missing test name and a
+  missing document each fail; a tail path and a bare name resolve; and one run reports every problem.
+
+Verification: `make docs-check` reports every reference in 16 documents resolving; the suite is 6 new tests in
+`scripts/tests` (13 there in total), ruff and `mypy --strict` clean.
+
 ## vite 8.3.7's fix for GHSA-p4f5-76q4-ffq7
 
 Role: Backend Engineer. Status: Changed.
@@ -210,7 +238,7 @@ Changes:
 - `experiment_view` now reports per-arm statistics (grouped by the normalised variable value) and, for a two-arm experiment, an A/B `comparison`; the overall summary gains `median` and `ci95` and keeps its existing fields. Arm configs read via the existing `api_private.run_config` (one `LEFT JOIN LATERAL`; no new DB object); best-effort, degrades to the pooled summary.
 - Web `experiment-view.tsx`: a per-arm table (n, mean, 95% CI, median, range) and an honest comparison banner (difference, CI, permutation p, caveats).
 
-Verification: `api/test_stats.py` 11 pure unit tests (exact values, determinism, exact vs sampled permutation); `test_experiments.py` +2 DB-gated tests (two-arm significant verdict; underpowered flag). `ruff` + `mypy --strict` clean; web `typecheck`/`lint`/`build`/`vitest` (110) green.
+Verification: `services/api/tests/test_stats.py` 11 pure unit tests (exact values, determinism, exact vs sampled permutation); `test_experiments.py` +2 DB-gated tests (two-arm significant verdict; underpowered flag). `ruff` + `mypy --strict` clean; web `typecheck`/`lint`/`build`/`vitest` (110) green.
 
 Removed/Reverted: None.
 

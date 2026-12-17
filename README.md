@@ -129,6 +129,17 @@ It records a 2000-step run on the fixture for the bundle size, the frames and th
 It needs the development dependencies and is not part of the gate: it is slower than the rest and it is evidence, not a
 check.
 
+### The documents are checked too
+
+Every file and `file::test` reference in the markdown at the root and under `docs/` has to resolve:
+
+```bash
+make docs-check
+```
+
+It is part of `make gate`. If a test is renamed, the document that claimed it is proof fails the build rather than
+quietly pointing at nothing.
+
 ### Verify a downloaded run
 
 `memorylab runs export <run-id>` prints the archive's checked SHA-256. Use that

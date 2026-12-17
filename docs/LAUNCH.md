@@ -29,7 +29,7 @@ Nothing here is deployed. No box is ticked on the strength of a mock where the c
 | 11b | Favicon | **DONE** | `apps/web/src/app/icon.svg`, asserted in `seo.spec.ts`. |
 | 11c | Domain + HTTPS | **BLOCKED** (B-8) | The web server refuses to start in production with an http:// URL to a non-loopback host unless that host is listed in `MEMORYLAB_INTERNAL_HTTP_HOSTS` (and then only for its server-side API and auth URLs); the browser-facing URLs must be https. Needs a domain and a TLS terminator. |
 | 12 | Backups (PITR) restored once on staging; rollback rehearsed | **BLOCKED** (B-10) | Needs the hosted Supabase project. Local migrations are re-applied from scratch on every `supabase db reset` (and in every gate run). |
-| 13 | HANDOFF, ARCHITECTURE, SECURITY, DECISIONS, TODO, CHANGELOG current | **PARTIAL** | `HANDOFF.md`, `SECURITY.md`, `DECISIONS.md`, `CHANGELOG.md`, `BLOCKED.md` and `THIRD_PARTY.md` are current as of this branch. There is no separate `ARCHITECTURE.md` or `TODO.md`: the architecture is the spec at the repository root, and the open work is `BLOCKED.md`. The owner decides whether to split them out. |
+| 13 | HANDOFF, ARCHITECTURE, SECURITY, DECISIONS, TODO, CHANGELOG current | **DONE** | `HANDOFF.md`, `ARCHITECTURE.md`, `SECURITY.md` with `SECURITY-EVIDENCE.md` beside it, `DECISIONS.md`, `CHANGELOG.md`, `BLOCKED.md` and `THIRD_PARTY.md` are current. There is still no separate TODO file: the open work is `BLOCKED.md`, and the owner decides whether to split it out. Every file and test these documents name is checked by `scripts/check_docs.py` in the gate, so a renamed test fails the build instead of leaving a document pointing at nothing. |
 
 ## What launch readiness added (this branch)
 

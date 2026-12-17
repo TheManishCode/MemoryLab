@@ -2,12 +2,13 @@
 BIN := $(CURDIR)/.venv/bin
 PKGS := packages/labharness packages/runlog services/ingest services/egressproxy services/dockerproxy services/worker services/orchestrator services/api services/accounts packages/cli
 
-.PHONY: sync test lint secrets gate web images smoke replay-smoke launch demo compare bench
+.PHONY: sync test lint secrets gate web images smoke replay-smoke launch demo compare bench docs-check
 sync:
 	uv sync --all-packages --all-groups
 
 test:
 	@for p in $(PKGS); do echo "== test $$p"; (cd $$p && $(BIN)/python -m pytest tests -q -p no:cacheprovider) || exit 1; done
+	@echo "== test scripts"; $(BIN)/python -m pytest scripts/tests -q -p no:cacheprovider
 
 lint:
 	$(BIN)/ruff check packages services scripts
@@ -27,7 +28,7 @@ web:
 	cd apps/web && npx playwright test
 
 gate: export MEMORYLAB_REQUIRE_DB=1
-gate: lint test web secrets replay-smoke demo compare  # demo and compare are the reviewer's path: if either rots, the gate says so
+gate: lint test web secrets replay-smoke demo compare docs-check  # demo, compare and docs-check are the reviewer's path: if any rots, the gate says so
 
 # Launch readiness (docs/LAUNCH.md): build every image, then boot the whole stack from infra/compose.yaml and play a scripted run and a
 # fork through the CLI, with the header, hardening and key-leak checks. Needs `supabase start --workdir infra` and Docker.
@@ -67,3 +68,9 @@ compare:
 bench:
 	@test -x $(BIN)/python || { echo "no venv yet: run 'uv sync --all-packages --all-groups' first"; exit 1; }
 	$(BIN)/python -m runlog bench --game packages/games/fixture
+
+# The documents are part of the reviewer's path, so they are checked like code: every file and `file::test` reference in
+# every markdown file has to resolve, and a renamed test fails the build instead of leaving a claim pointing at nothing.
+docs-check:
+	@test -x $(BIN)/python || { echo "no venv yet: run 'uv sync --all-packages --all-groups' first"; exit 1; }
+	$(BIN)/python scripts/check_docs.py
