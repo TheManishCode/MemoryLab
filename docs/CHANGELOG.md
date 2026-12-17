@@ -1,5 +1,22 @@
 # Changelog
 
+## vite 8.3.7's fix for GHSA-p4f5-76q4-ffq7
+
+Role: Backend Engineer. Status: Changed.
+
+Reason: the dependency audit went red on an advisory published today: GHSA-p4f5-76q4-ffq7, CRITICAL (9.1), the Vite dev
+server executing attacker-supplied module ids. It only affects a dev server exposed to the network (`--host`), and this
+repository runs vite through vitest in tests and builds with Next, so it is not reachable here - but a critical advisory
+in a build tool is bumped, not ignored, and an ignore entry would have to be re-justified every expiry.
+
+Changes: `apps/web` takes `vite` as a direct dev dependency at `^8.4.4` (8.3.7 is the first fixed 8.3.x; the current
+8.4.4 carries it), which moves rolldown 1.2.16 -> 1.5.1 and postcss 8.5.32 -> 8.5.35 with it. Nothing in the runtime
+image or the production build depends on vite.
+
+Verification: eslint, `tsc --noEmit`, 148 vitest tests and the production build pass locally; `npm audit --omit=dev`
+reports no vulnerabilities (the eight moderate findings npm lists are dev-only glob/minimatch). The dependency audit and
+the image scans in the security workflow are the CI check.
+
 ## An export at the documented limits (the ceiling run)
 
 Role: Backend Engineer. Status: Added.
