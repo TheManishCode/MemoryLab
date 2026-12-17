@@ -3,18 +3,49 @@
 Current state, updated at every milestone.
 
 ## State
-- **M1–M9 done; public launch is blocked only on the owner inputs in `BLOCKED.md`** (checklist verdicts: `docs/LAUNCH.md`). Older per-milestone notes follow.
-- **Dependency consolidation (branch `ccr-cdce2714-sgcqry`):** merged the six open PRs into one coherent branch (DECISIONS M11, CHANGELOG). Adopted: Windows support (#6), pyjwt 2.15.1 + psycopg 3.3.8 (#5/#4), ESLint 10 (#2), node:26-slim web base (part of #1). **Held (PRs left open):** TypeScript 7 (#3) — no `typescript-eslint` supports it yet; Python 3.15 base (part of #1) — pinned `pyboy==2.9.0` has no cp315 wheel. Revisit each when its upstream catches up.
+- Everything through M13 is built and green in CI. **Public launch is blocked only on the owner inputs in `BLOCKED.md`**
+  (checklist verdicts: `docs/LAUNCH.md`). No milestone is in flight.
+- The last three pieces of work, in order: the event log writes one object per append instead of rewriting the tail
+  (M13-1: 1.03 requests per event, down from 2.02); the API's frame and export routes run on a bucket as well as a
+  directory (`test_blobs_bucket.py`, presigned URLs fetched over HTTP); and the reviewer's path - `docs/ARCHITECTURE.md`,
+  `make demo`, `make compare`, `make bench`, `docs/SECURITY-EVIDENCE.md`, and a test that exports at the documented
+  limits (3000 frames -> 2.50 MiB, 200k events -> 1.60 MiB, both verifying against their own logs).
+- M6 is feature complete and awaiting the owner's tag decision (not tagged). Fork is built but disabled in the worker:
+  it cannot start from a checkpoint (B-6). Frames and export signing are a local stand-in without a bucket (B-2).
 - Milestone 1 (emulator harness) and M1-close are implemented and tested. See CHANGELOG.md.
 - M2 memory service implemented and tested (`labharness.memory`).
 - M3 agent loop, Anthropic adapter (mock-tested only), presets, detectors implemented.
-- M4 `runlog` (events, lifecycle, redaction, store, segmented log, manifest, bundle, replay/verify, client sinks) and `services/ingest` implemented.
+- M4 `runlog` (events, lifecycle, redaction, store, segmented log, manifest, bundle, replay/verify, client sinks) and
+  `services/ingest` implemented.
 - Python is pinned to 3.14 (stdlib zstd). Packages: `packages/labharness`, `packages/runlog`, `services/ingest`.
-- M5: `services/egressproxy`, `services/worker`, `services/orchestrator`, `infra/docker` (images `memorylab-worker:dev`, `memorylab-egress:dev`; build with `infra/docker/build.sh`). Docker integration tests run when the images exist (they only touch `memorylab`-labelled objects).
-- M6 (branch `m6-api`): local Supabase in `infra/supabase`, `services/api` (JWT, RLS, runs, admin, uniform signup), `ingest.pg_repository`. See CHANGELOG for what is built and what is not.
-- M6 is feature complete and awaiting the final review and the owner's tag decision (not tagged). Fork is built but disabled: the worker cannot start from a checkpoint (BLOCKED.md B-6); frames/export signing is a local stand-in (B-2). Next: M7.
+- M5: `services/egressproxy`, `services/worker`, `services/orchestrator`, `infra/docker` (images `memorylab-worker:dev`,
+  `memorylab-egress:dev`; build with `infra/docker/build.sh`). Docker integration tests run when the images exist (they
+  only touch `memorylab`-labelled objects).
+- M6: local Supabase in `infra/supabase`, `services/api` (JWT, RLS, runs, admin, uniform signup), `ingest.pg_repository`.
+  See CHANGELOG for what is built and what is not.
+- M7-M12: the web app and its BFF, the launch topology (compose, dockerproxy, launch smoke), hardening and the security
+  review. Each milestone's scope, changes and evidence is in `docs/CHANGELOG.md`; the decisions behind them are in
+  `docs/DECISIONS.md`.
+
+## Where to read first
+`docs/ARCHITECTURE.md` (one page: the processes, the trust boundaries, the path a step takes), then `README.md` for the
+commands, then `docs/SECURITY.md` with `docs/SECURITY-EVIDENCE.md` beside it (each control mapped to the test that proves
+it, and the claims that have no test listed honestly). `docs/LAUNCH.md` is the deployment checklist, `BLOCKED.md` the
+owner inputs, `DECISIONS.md` the reasoning, `CHANGELOG.md` the per-milestone record.
 
 ## How to run
+
+### The five-minute path (no account, no key, no database)
+```bash
+uv sync --all-packages --all-groups
+make demo      # record a scripted run, verify it by re-execution, record it again with memory off, compare
+make compare   # what memory changes: two arms, one difference, every number read from that arm's own event log
+make bench     # the recording costs the design rests on, measured again on this machine
+make gate      # what CI runs: lint, types, every suite, the secret scan, the replay smoke, demo and compare
+```
+`make demo`, `make compare` and `make bench` need nothing but the venv; `make gate` needs the Supabase stack below.
+
+### Everything, with the database
 ```bash
 uv sync --all-packages --all-groups
 supabase start --workdir infra -x studio,imgproxy,vector,edge-runtime,logflare,postgres-meta,supavisor   # mailpit stays on (auth tests read mail)
