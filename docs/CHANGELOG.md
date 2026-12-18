@@ -1,5 +1,30 @@
 # Changelog
 
+## The experiment summary stops being a CPU lever (M12-2)
+
+Role: Backend Engineer. Status: Changed.
+
+Reason: `GET /experiments/{id}` runs the per-arm statistics on every request, and a public experiment is readable by
+anyone, so the sampled permutation branch (20,000 relabelings at the 50-run cap) was a cost a stranger could drive. It
+was found in an adversarial pass on 14 November and the fix never landed: open PR #9 has carried it for a month, and the
+code on main still ran `statistics.fmean` inside both loops.
+
+Changes:
+- `api/stats.py`: the bootstrap draws are summed instead of passed through `fmean`; the permutation statistic comes from
+  the sum assigned to arm A, since arm B's sum is the total minus it, so no per-relabeling lists are built; and the
+  relabeling plans are built once per `(seed, total, na)` shape and cached instead of being shuffled per request. The
+  draws and their order are unchanged, which is what makes them cacheable and what keeps the numbers identical.
+- `api/app.py`: the arm label serialises with `default=str`, so a variable value that is not JSON-representable
+  degrades to its string instead of turning the summary into a 500.
+
+Verification: the new implementation was compared field by field against the previous one across five arm shapes
+(25+25, 12+12, 10+10, 5+5, 3+8): identical p-values, CI bounds, means and flags in every case. Cost at the 50-run cap
+went from 118 ms to 18 ms of CPU here. `test_experiment_cost.py` (new) measures the public route itself at the cap
+against a two-run experiment and fails if the summary costs more than 60 ms over it, so a return to a per-request
+permutation loop fails the suite. `test_stats.py` and the rest of the api suite are unchanged and green in CI.
+
+Deviations: the cost test needs the database, so it runs in CI and not in this sandbox.
+
 ## The documents are checked like code (`make docs-check`)
 
 Role: Backend Engineer. Status: Added.

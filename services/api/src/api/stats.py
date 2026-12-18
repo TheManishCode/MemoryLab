@@ -18,7 +18,9 @@ from __future__ import annotations
 import math
 import random
 import statistics
+from array import array
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from itertools import combinations
 from typing import Any
 
@@ -44,8 +46,11 @@ def _percentile(sorted_values: list[float], q: float) -> float:
 
 
 def _bootstrap_means(values: list[float], rng: random.Random, resamples: int) -> list[float]:
+    """Mean of each resample. `sum()` over the drawn sample is the same arithmetic as `fmean` at a fraction of the
+    cost: this loop runs on every GET of an experiment, so the per-iteration work is what matters here."""
     n = len(values)
-    return [statistics.fmean(rng.choices(values, k=n)) for _ in range(resamples)]
+    choices = rng.choices                     # bound once, outside the loop
+    return [sum(choices(values, k=n)) / n for _ in range(resamples)]
 
 
 def _ci_bounds(samples: list[float], level: float = _CI) -> tuple[float, float]:
@@ -103,30 +108,49 @@ class Comparison:
 
 
 def _permutation_p(a: list[float], b: list[float], seed: int) -> tuple[float, bool]:
-    """Two-sided p for |mean(b) - mean(a)| under relabeling of the pooled scores. Returns (p, exact)."""
+    """Two-sided p for |mean(b) - mean(a)| under relabeling of the pooled scores. Returns (p, exact).
+
+    The statistic for a split depends only on the sum assigned to arm A, since arm B's sum is the total minus it. Each
+    relabeling therefore costs one sum of `na` values instead of two list builds and two `fmean` calls, which is what
+    keeps this endpoint cheap; the draws and the order they are taken in are unchanged, so the numbers are too.
+    """
     pool = a + b
-    na, total = len(a), len(a) + len(b)
-    observed = abs(statistics.fmean(b) - statistics.fmean(a))
+    na, nb, total = len(a), len(b), len(a) + len(b)
+    total_sum = sum(pool)
+    observed = abs(sum(b) / nb - sum(a) / na)
     eps = 1e-9
+
+    def extreme(group_a_sum: float) -> bool:
+        return abs((total_sum - group_a_sum) / nb - group_a_sum / na) >= observed - eps
+
     n_splits = math.comb(total, na)
     if n_splits <= PERM_SAMPLES:                       # exact: enumerate every way to pick arm A
-        extreme = 0
+        count = 0
         for idx in combinations(range(total), na):
-            pick = set(idx)
-            group_a = [pool[i] for i in idx]
-            group_b = [pool[i] for i in range(total) if i not in pick]
-            if abs(statistics.fmean(group_b) - statistics.fmean(group_a)) >= observed - eps:
-                extreme += 1
-        return extreme / n_splits, True
-    rng = random.Random(seed)                          # sampled, with the +1 correction (p is never 0)
-    extreme = 0
+            if extreme(sum(pool[i] for i in idx)):
+                count += 1
+        return count / n_splits, True
+    count = 0
+    for plan in _split_plans(total, na, seed):         # the same draws as a fresh shuffle, computed once per shape
+        if extreme(sum(pool[i] for i in plan)):
+            count += 1
+    return (count + 1) / (PERM_SAMPLES + 1), False
+
+
+@lru_cache(maxsize=4)
+def _split_plans(total: int, na: int, seed: int) -> tuple[array[int], ...]:
+    """The arm-A positions for each of PERM_SAMPLES relabelings, for one (seed, total, na) shape.
+
+    The draws depend only on that shape and the seed, so they are the same on every request: computing them once turns
+    the sampled branch into `PERM_SAMPLES` sums instead of `PERM_SAMPLES` shuffles, with identical results. Each plan is
+    an `array('H')` so four cached shapes cost about four megabytes rather than tens."""
+    rng = random.Random(seed)
+    plans: list[array[int]] = []
     for _ in range(PERM_SAMPLES):
-        shuffled = pool[:]
-        rng.shuffle(shuffled)
-        group_a, group_b = shuffled[:na], shuffled[na:]
-        if abs(statistics.fmean(group_b) - statistics.fmean(group_a)) >= observed - eps:
-            extreme += 1
-    return (extreme + 1) / (PERM_SAMPLES + 1), False
+        order = list(range(total))          # a fresh order each time, exactly as the per-call shuffle did
+        rng.shuffle(order)
+        plans.append(array("H", order[:na]))
+    return tuple(plans)
 
 
 def compare(a_label: str, a: list[float], b_label: str, b: list[float], *, seed: int = SEED) -> Comparison | None:
