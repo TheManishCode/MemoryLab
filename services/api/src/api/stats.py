@@ -149,7 +149,7 @@ def _split_plans(total: int, na: int, seed: int) -> tuple[array[int], ...]:
     for _ in range(PERM_SAMPLES):
         order = list(range(total))          # a fresh order each time, exactly as the per-call shuffle did
         rng.shuffle(order)
-        plans.append(array("H", order[:na]))
+        plans.append(array("I", order[:na]))   # "I": positions, not values, and no width limit to trip over
     return tuple(plans)
 
 
