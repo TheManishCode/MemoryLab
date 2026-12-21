@@ -42,5 +42,5 @@ follow_imports = "normal"
 
 [dependency-groups]
 dev = [
-    "moto[server]>=5.0",
+    "moto[server]>=5.2.7",
 ]
