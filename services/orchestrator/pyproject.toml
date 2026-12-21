@@ -7,7 +7,7 @@ name = "orchestrator"
 version = "0.1.0"
 description = "Memory Lab orchestrator: queue, limits, one hardened container per run, heartbeat kill"
 requires-python = ">=3.14,<3.15"
-dependencies = ["labharness", "runlog", "ingest", "httpx>=0.29", "fastapi>=0.168", "uvicorn>=0.30", "psycopg[binary,pool]>=3.3.8"]
+dependencies = ["labharness", "runlog", "ingest", "httpx>=0.29", "fastapi>=0.168", "uvicorn>=0.30", "psycopg[binary,pool]>=3.3.10"]
 
 [dependency-groups]
 dev = ["worker", "egressproxy"]
