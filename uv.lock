@@ -110,7 +110,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "moto", extras = ["server"], specifier = ">=5.0" }]
+dev = [{ name = "moto", extras = ["server"], specifier = ">=5.2.7" }]
 
 [[package]]
 name = "ast-serialize"
@@ -656,7 +656,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "moto", extras = ["server"], specifier = ">=5.0" }]
+dev = [{ name = "moto", extras = ["server"], specifier = ">=5.2.7" }]
 
 [[package]]
 name = "iniconfig"
@@ -1715,7 +1715,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "moto", extras = ["server"], specifier = ">=5.0" }]
+dev = [{ name = "moto", extras = ["server"], specifier = ">=5.2.7" }]
 
 [[package]]
 name = "s3transfer"
