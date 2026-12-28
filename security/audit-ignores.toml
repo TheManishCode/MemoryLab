@@ -5,3 +5,8 @@
 # id = "GHSA-xxxx-xxxx-xxxx"        # an advisory id or any of its aliases (CVE-...)
 # reason = "why this is not exploitable here, and what removes it"
 # expires = 2026-12-31
+
+[[ignore]]
+id = "CVE-2026-137940"
+reason = "Pillow 13.0.0 only traps in ImageMath divide/modulo on a mode-I image, and nothing in this repository calls ImageMath: screenshots open, convert and crop. The fix is in Pillow 13.1.0, due 2 Jan 2027, so this entry goes when the lock takes it."
+expires = 2027-01-10
