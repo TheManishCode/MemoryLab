@@ -79,6 +79,8 @@ def test_only_the_worker_uploads_and_only_for_its_own_run_while_it_runs(env: Env
     ("state", b"", "application/octet-stream", 422), ("state", b"x" * (3 * 1024 * 1024 + 1), "application/octet-stream", 413),
     ("state", STATE, "text/plain", 422), ("context", b"not json", "application/json", 422), ("context", b"{}", "text/plain", 422),
     ("context", json.dumps({"leak": "sk-ant-api03-" + "A" * 40}).encode(), "application/json", 422),
+    ("context", json.dumps({"dsn": "postgres://worker:hunter2@db.internal/app"}).encode(), "application/json", 422),
+    ("context", json.dumps({"header": "authorization: basic YmFzZTY0cGFpcg=="}).encode(), "application/json", 422),
     ("other", STATE, "application/octet-stream", 422)])
 def test_bad_checkpoint_uploads_are_refused(env: Env, kind: str, data: bytes, ctype: str, status: int) -> None:
     run = env.run()

@@ -22,21 +22,40 @@ KEY_PATTERNS: dict[str, re.Pattern[str]] = {
     "aws_access_key": re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     "jwt": re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"),
     "google_api_key": re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
+    # A Basic credential is only a base64 pair, so the whole header goes: there is nothing in it worth keeping.
+    "basic_auth": re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/=]{8,}"),
     # the whole block, not just its BEGIN line: the base64 between the lines is the secret. An unterminated block
     # is redacted to the end of the text, which over-redacts rather than leaving key material behind.
     "private_key_block": re.compile(
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"),
 }
+# Patterns that keep part of what they match. A connection string is the one place a password sits in plain sight, and a
+# run log that records an environment records these; once the password is gone the rest is worth reading, so only the
+# password is replaced and the template says which group stays.
+PARTIAL_PATTERNS: dict[str, tuple[re.Pattern[str], str]] = {
+    "url_credentials": (
+        re.compile(r"(?P<keep>[A-Za-z][A-Za-z0-9+.\-]*://[^:@/\s]{1,64}:)(?P<secret>[^:@/\s]{1,256})(?=@)"),
+        "\\g<keep>" + REDACTED,
+    ),
+}
 _BYTE_PATTERNS = {name: re.compile(p.pattern.encode(), p.flags & ~re.UNICODE) for name, p in KEY_PATTERNS.items()}
+_BYTE_PARTIAL = {
+    name: (re.compile(p.pattern.encode(), p.flags & ~re.UNICODE), template.encode())
+    for name, (p, template) in PARTIAL_PATTERNS.items()
+}
 
 
 def scan_text(text: str) -> list[str]:
     """Names of key patterns present in `text` (never the matches themselves)."""
-    return [name for name, pat in KEY_PATTERNS.items() if pat.search(text)]
+    found = [name for name, pat in KEY_PATTERNS.items() if pat.search(text)]
+    found.extend(name for name, (pat, _) in PARTIAL_PATTERNS.items() if pat.search(text))
+    return found
 
 
 def scan_bytes(data: bytes) -> list[str]:
-    return [name for name, pat in _BYTE_PATTERNS.items() if pat.search(data)]
+    found = [name for name, pat in _BYTE_PATTERNS.items() if pat.search(data)]
+    found.extend(name for name, (pat, _) in _BYTE_PARTIAL.items() if pat.search(data))
+    return found
 
 
 MIN_NEEDLE = 8  # same floor as SecretKey: anything shorter is not a key
@@ -80,6 +99,9 @@ class Redactor:
                 count += found
         for pat in KEY_PATTERNS.values():
             value, n = pat.subn(REDACTED, value)
+            count += n
+        for pat, template in PARTIAL_PATTERNS.values():
+            value, n = pat.subn(template, value)
             count += n
         if count:
             with self._lock:

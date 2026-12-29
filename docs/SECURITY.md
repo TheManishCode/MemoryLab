@@ -68,6 +68,11 @@ real). KNOWN LIMIT: a key with no recognisable shape that the worker fails to re
 downstream; the worker-side exact-match layer is what protects those, plus the plan's advice to use a
 provider-side spend limit.
 
+The pattern layer covers the shapes a credential takes when it is not a key: a connection string
+(`scheme://user:password@host`) loses only its password, so the event still says which database the run talked to, and
+an `Authorization: Basic ...` header goes whole, because a Basic credential is nothing but a base64 pair. Both are
+refused outright in a checkpoint context or a manifest, where the same scan is a gate rather than a scrub.
+
 ## U-7 Ingest trust boundary (M4)
 
 Per-run HMAC tokens bind one run and one scope (worker or orchestrator); a token for run A is refused

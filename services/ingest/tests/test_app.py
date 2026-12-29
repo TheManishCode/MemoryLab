@@ -182,6 +182,19 @@ def test_memory_events_become_memory_rows(env) -> None:  # type: ignore[no-untyp
     assert [(r["path"], r["version"], r["deleted"], r["content"]) for r in rows] == [("a.md", 1, False, "hi"), ("a.md", 2, True, "")]
 
 
+def test_a_connection_string_loses_its_password_and_keeps_its_shape(env) -> None:  # type: ignore[no-untyped-def]
+    """A run log records the environment it ran in, and a DSN is where a password sits in plain sight. The password goes
+    and the rest stays, so the event still says which database the run talked to."""
+    rid = env.run()
+    env.start(rid)
+    dsn = "postgresql://memorylab:hunter2-not-a-real-password@db.internal:5432/memorylab"
+    assert env.post(rid, 2, [ev("model.summary", 1, text=f"db={dsn}")]).status_code == 200
+    stored = [e for e in EventLogReader(env.store, rid).iter_events() if e.type == "model.summary"][0]
+    assert "hunter2-not-a-real-password" not in json.dumps(stored.data)
+    assert stored.data["text"] == "db=postgresql://memorylab:[REDACTED]@db.internal:5432/memorylab"
+    assert env.service.redactor.hits == 1
+
+
 def test_ingest_scrubs_credential_patterns_it_receives(env) -> None:  # type: ignore[no-untyped-def]
     rid = env.run()
     env.start(rid)

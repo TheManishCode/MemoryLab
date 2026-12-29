@@ -50,7 +50,8 @@ def test_known_key_patterns_are_scrubbed_without_knowing_the_key() -> None:
     r = Redactor()
     samples = {"anthropic_key": KEY, "openai_style_key": "sk-proj-" + "a1B2" * 12, "bearer_token": "Authorization: Bearer abcDEF123456789012345678",
                "aws_access_key": "AKIAIOSFODNN7EXAMPLE", "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk",
-               "google_api_key": "AIza" + "x" * 35, "private_key_block": "-----BEGIN RSA PRIVATE KEY-----"}
+               "google_api_key": "AIza" + "x" * 35, "private_key_block": "-----BEGIN RSA PRIVATE KEY-----",
+               "basic_auth": "Authorization: Basic bWVtb3J5bGFiOmh1bnRlcjI="}
     for name, sample in samples.items():
         assert name in scan_text(f"leak: {sample}"), name
         assert name in scan_bytes(f"leak: {sample}".encode())
@@ -149,3 +150,32 @@ def test_hits_count_every_replacement_not_every_pattern() -> None:
     patterns = Redactor()
     patterns.text(f"{KEY} {KEY} sk-ant-{'a' * 24}")
     assert patterns.hits == 3, "two occurrences of one key plus one more still make three replacements"
+
+
+def test_a_connection_string_keeps_its_shape_and_loses_its_password() -> None:
+    r = Redactor()
+    url = "postgresql://memorylab:hunter2-not-a-real-password@db.internal:5432/memorylab"
+    out = r.text(f"connecting with {url} now")
+    assert "hunter2-not-a-real-password" not in out
+    assert out == f"connecting with postgresql://memorylab:{REDACTED}@db.internal:5432/memorylab now"
+    assert r.hits == 1
+
+
+def test_a_url_without_a_password_is_left_exactly_as_it_was() -> None:
+    r = Redactor()
+    for text in ("redis://cache.internal:6379", "https://example.test/path", "postgresql://memorylab@db/x"):
+        assert r.text(text) == text
+    assert r.hits == 0
+
+
+def test_a_basic_authorization_header_is_redacted_whole() -> None:
+    r = Redactor()
+    assert r.text("Authorization: Basic bWVtb3J5bGFiOmh1bnRlcjI=") == REDACTED
+    assert r.hits == 1
+
+
+def test_both_are_named_by_the_scans_so_a_sink_can_report_what_it_saw() -> None:
+    text = "dsn=postgres://u:p4ssw0rd@h/db header=authorization: basic YmFzZTY0cGFpcg=="
+    assert set(scan_text(text)) == {"url_credentials", "basic_auth"}
+    assert set(scan_bytes(text.encode())) == {"url_credentials", "basic_auth"}
+    assert scan_text("nothing to see") == []
