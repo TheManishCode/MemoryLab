@@ -17,9 +17,10 @@ def secret_env(name: str, env: Mapping[str, str] | None = None, default: str | N
             raise ValueError(f"set {name} or {name}_FILE, not both")
         with open(path, encoding="utf-8") as f:
             value = f.read().rstrip("\r\n")
-        if not value:
-            # A mounted secret file that holds nothing is a mount that did not happen: returning "" starts the service
-            # with no key and no complaint, which is the failure this module exists to prevent.
+        if not value.strip():
+            # A mounted secret file that holds nothing but whitespace is a mount that did not happen: returning it
+            # starts the service with a key that cannot work and no complaint, which is the failure this module exists to
+            # prevent.
             raise ValueError(f"{name}_FILE ({path}) is empty")
         return value
     if name in e:
