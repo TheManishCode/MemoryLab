@@ -29,3 +29,11 @@ def test_an_empty_secret_file_is_a_mount_that_did_not_happen_not_a_secret(tmp_pa
     f.write_text("\n")
     with pytest.raises(ValueError, match="is empty"):
         secret_env("X", {"X_FILE": str(f)})
+
+
+def test_a_secret_file_holding_only_whitespace_is_refused_too(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """`rstrip` removes the newline, so a file of spaces is not empty and passed the check while being just as unusable."""
+    f = tmp_path / "s"
+    f.write_text("   \n")
+    with pytest.raises(ValueError, match="is empty"):
+        secret_env("X", {"X_FILE": str(f)})
