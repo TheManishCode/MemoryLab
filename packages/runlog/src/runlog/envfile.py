@@ -16,6 +16,10 @@ def secret_env(name: str, env: Mapping[str, str] | None = None, default: str | N
     if path:
         if name in e:
             raise ValueError(f"set {name} or {name}_FILE, not both")
+        if os.path.isdir(path):
+            # A mount that put a directory where the secret file belongs reached `open` and raised IsADirectoryError,
+            # which names a syscall rather than the mount the operator has to fix.
+            raise ValueError(f"{name}_FILE ({path}) is a directory, not a file")
         with open(path, encoding="utf-8") as f:
             value = f.read().rstrip("\r\n")
         if value.startswith("\ufeff"):
