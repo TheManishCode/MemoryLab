@@ -55,3 +55,16 @@ def test_a_secret_path_that_is_a_directory_is_refused_with_a_sentence(tmp_path) 
     directory.mkdir()
     with pytest.raises(ValueError, match="is a directory"):
         secret_env("X", {"X_FILE": str(directory)})
+
+
+def test_a_secret_file_that_cannot_be_read_says_which_file(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A file owned by another user, or one the process is not allowed to read, raised PermissionError naming the path
+    and nothing else. The operator needs to know it is the secret they have to fix, not an unrelated permission."""
+    f = tmp_path / "s"
+    f.write_text("v")
+    f.chmod(0o000)
+    try:
+        with pytest.raises(ValueError, match="cannot be read"):
+            secret_env("X", {"X_FILE": str(f)})
+    finally:
+        f.chmod(0o600)
