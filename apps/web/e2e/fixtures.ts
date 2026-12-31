@@ -37,6 +37,9 @@ export async function signIn(page: Page, email: string, password: string, next?:
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((u) => !u.pathname.startsWith("/auth/"));
+  // A client-side navigation swaps the document's title element after the URL has changed, and a check that runs in
+  // that window sees a page with no title at all. Wait for the destination to have one, then it is the page asked for.
+  await page.waitForFunction(() => document.title.trim() !== "");
 }
 
 /** A call through the web server's own proxy, as the page's JavaScript would make it. */
