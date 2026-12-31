@@ -46,3 +46,12 @@ def test_a_secret_file_that_starts_with_a_byte_order_mark_is_refused(tmp_path) -
     f.write_text("\ufeffs3cret", encoding="utf-8")
     with pytest.raises(ValueError, match="byte-order mark"):
         secret_env("X", {"X_FILE": str(f)})
+
+
+def test_a_secret_path_that_is_a_directory_is_refused_with_a_sentence(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A mount that put a directory where a secret file belongs raised IsADirectoryError from deep inside `open`, which
+    names a syscall and not the mount."""
+    directory = tmp_path / "secrets"
+    directory.mkdir()
+    with pytest.raises(ValueError, match="is a directory"):
+        secret_env("X", {"X_FILE": str(directory)})
