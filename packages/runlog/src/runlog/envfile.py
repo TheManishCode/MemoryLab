@@ -20,8 +20,12 @@ def secret_env(name: str, env: Mapping[str, str] | None = None, default: str | N
             # A mount that put a directory where the secret file belongs reached `open` and raised IsADirectoryError,
             # which names a syscall rather than the mount the operator has to fix.
             raise ValueError(f"{name}_FILE ({path}) is a directory, not a file")
-        with open(path, encoding="utf-8") as f:
-            value = f.read().rstrip("\r\n")
+        try:
+            with open(path, encoding="utf-8") as f:
+                value = f.read().rstrip("\r\n")
+        except PermissionError as error:
+            # The raw error names the syscall. What the operator has to fix is the mount, so say that.
+            raise ValueError(f"{name}_FILE ({path}) cannot be read: {error.strerror or 'permission denied'}") from error
         if value.startswith("\ufeff"):
             # An editor that saves UTF-8 with a BOM leaves a character the terminal does not show in front of the key,
             # so every request fails authentication with a secret that looks right in the file and on screen.
