@@ -50,6 +50,9 @@ def open_store(spec: str, environ: Mapping[str, str] | None = None) -> ObjectSto
     """The store `spec` names: a directory path, or `s3://bucket` for an S3-compatible bucket."""
     if not isinstance(spec, str) or not spec.strip():
         raise StoreError("MEMORYLAB_OBJECT_STORE is empty: give a directory path or s3://bucket")
+    # The emptiness check stripped the value and the store was built from the unstripped one, so a stray space in a
+    # deployment variable became a second directory beside the intended one, with the data written into it.
+    spec = spec.strip()
     if "://" in spec and not spec.startswith(S3_SCHEME):
         raise StoreError(f"unknown store scheme in {spec!r}: only a directory path and s3://<bucket> are supported")
     if not spec.startswith(S3_SCHEME):
