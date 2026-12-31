@@ -67,3 +67,14 @@ def test_a_path_has_no_signer() -> None:
 
     with pytest.raises(StoreError):
         open_signer("/var/lib/memorylab/objects", {})
+
+
+def test_a_path_with_a_stray_space_around_it_is_still_that_directory(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The emptiness check stripped the value and the store was then built from the unstripped one, so a trailing space
+    in a deployment variable created a second directory beside the one that was meant, and wrote into it."""
+    target = tmp_path / "objects"
+    store = open_store(f"  {target}  ", {})
+    assert isinstance(store, LocalObjectStore)
+    store.put("runs/a/x.json", b"1")
+    assert (target / "runs" / "a" / "x.json").read_bytes() == b"1"
+    assert not (tmp_path / "  objects  ").exists()
