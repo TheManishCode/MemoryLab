@@ -37,3 +37,12 @@ def test_a_secret_file_holding_only_whitespace_is_refused_too(tmp_path) -> None:
     f.write_text("   \n")
     with pytest.raises(ValueError, match="is empty"):
         secret_env("X", {"X_FILE": str(f)})
+
+
+def test_a_secret_file_that_starts_with_a_byte_order_mark_is_refused(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """An editor that saves UTF-8 with a BOM puts an invisible character in front of the key, so every request then
+    fails authentication with a key that looks right in the file and on screen."""
+    f = tmp_path / "s"
+    f.write_text("\ufeffs3cret", encoding="utf-8")
+    with pytest.raises(ValueError, match="byte-order mark"):
+        secret_env("X", {"X_FILE": str(f)})
