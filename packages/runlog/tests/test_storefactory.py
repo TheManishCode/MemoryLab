@@ -78,3 +78,12 @@ def test_a_path_with_a_stray_space_around_it_is_still_that_directory(tmp_path) -
     store.put("runs/a/x.json", b"1")
     assert (target / "runs" / "a" / "x.json").read_bytes() == b"1"
     assert not (tmp_path / "  objects  ").exists()
+
+
+def test_a_path_that_is_a_file_is_refused_with_a_sentence(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A store path pointing at a file raised FileExistsError from mkdir, which names a syscall rather than the setting
+    the operator has to fix."""
+    target = tmp_path / "objects"
+    target.write_text("not a directory")
+    with pytest.raises(StoreError, match="not a directory"):
+        open_store(str(target), {})
