@@ -88,7 +88,9 @@ def main(argv: list[str] | None = None) -> int:
                 "ok": False,
                 "problems": ["the bucket arm needs the development dependencies: uv sync --all-packages --all-groups"],
             }
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, HarnessError) as exc:
+            # A wrong --game path raises BundleError, which is neither of the two above: it escaped the handler and the
+            # command answered with a traceback.
             result = {"ok": False, "problems": [str(exc)]}
         if result["ok"] and not args.json:
             print(render_bench(result))
