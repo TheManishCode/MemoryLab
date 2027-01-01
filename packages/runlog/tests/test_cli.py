@@ -230,3 +230,15 @@ def test_bench_prints_a_table_by_default(capsys) -> None:  # type: ignore[no-unt
     assert main(["bench", "--game", str(game), "--steps", "4", "--bucket-steps", "3"]) == 0
     printed = capsys.readouterr().out
     assert "measured by this command" in printed and "per event" in printed
+
+
+def test_bench_reports_a_game_directory_it_cannot_read(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    """A wrong --game path raised BundleError past the handler that catches every other bad input, so the command
+    answered with a traceback instead of the problem it reports everywhere else."""
+    code = main(["bench", "--game", str(tmp_path), "--steps", "5"])
+    captured = capsys.readouterr()
+    assert code == 1
+    document = json.loads(captured.out)
+    assert document["ok"] is False
+    assert "bundle.json" in document["problems"][0]
+    assert "Traceback" not in captured.err
