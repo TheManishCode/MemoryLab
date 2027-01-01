@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             comparison = compare_arms(paths["with_memory"], paths["without_memory"])
         except OSError as exc:
             comparison = {"ok": False, "problems": [f"could not write both arms ({type(exc).__name__})"]}
-        except (ComparisonError, ValueError) as exc:
+        except (ComparisonError, ValueError, HarnessError) as exc:
             comparison = {"ok": False, "problems": [str(exc)]}
         if comparison["ok"] and not args.json:
             print(render(comparison))
