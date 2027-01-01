@@ -242,3 +242,15 @@ def test_bench_reports_a_game_directory_it_cannot_read(tmp_path, capsys) -> None
     assert document["ok"] is False
     assert "bundle.json" in document["problems"][0]
     assert "Traceback" not in captured.err
+
+
+def test_compare_arms_reports_a_game_directory_it_cannot_read(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    """The same wrong --game path raised the same BundleError here, so the second command answered with a traceback
+    too."""
+    code = main(["compare-arms", "--game", str(tmp_path), "--out", str(tmp_path / "arms")])
+    captured = capsys.readouterr()
+    assert code == 1
+    document = json.loads(captured.out)
+    assert document["ok"] is False
+    assert "bundle.json" in document["problems"][0]
+    assert "Traceback" not in captured.err
