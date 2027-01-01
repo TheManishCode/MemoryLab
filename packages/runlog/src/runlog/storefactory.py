@@ -10,6 +10,7 @@ The local path stays dependency-free: boto3 is imported only on the S3 branch.
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from .store import ObjectStore, StoreError
@@ -58,6 +59,9 @@ def open_store(spec: str, environ: Mapping[str, str] | None = None) -> ObjectSto
     if not spec.startswith(S3_SCHEME):
         from .store import LocalObjectStore
 
+        if Path(spec).exists() and not Path(spec).is_dir():
+            # mkdir raised FileExistsError here, which names a syscall rather than the setting the operator has to fix.
+            raise StoreError(f"{spec} exists and is not a directory, so it cannot hold an object store")
         return LocalObjectStore(spec)
     from .s3store import S3ObjectStore
 
