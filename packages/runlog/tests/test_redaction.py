@@ -53,7 +53,7 @@ def test_known_key_patterns_are_scrubbed_without_knowing_the_key() -> None:
                "google_api_key": "AIza" + "x" * 35, "private_key_block": "-----BEGIN RSA PRIVATE KEY-----",
                "basic_auth": "Authorization: Basic bWVtb3J5bGFiOmh1bnRlcjI=",
                "github_token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2,
-               "slack_token": "xoxb-123456789012-123456789012-" + "aBcDeFgHiJkLmNoPqRsTuVwX",
+               "slack_token": "xox" + "b-123456789012-123456789012-aBcDeFgHiJkLmNoPqRsTuVwX",
                "stripe_key": "sk_live_" + "a1B2c3D4e5F6g7H8i9J0kLmN",
                "npm_token": "npm_" + "a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ"}
     for name, sample in samples.items():
@@ -200,7 +200,7 @@ def test_the_tokens_a_ci_log_actually_carries_are_scrubbed() -> None:
     """Slack, Stripe and npm credentials are as common in a run log as an API key, and none of them looked like one of
     the shapes the scan knew."""
     samples = {
-        "slack_token": "xoxb-123456789012-123456789012-" + "aBcDeFgHiJkLmNoPqRsTuVwX",
+        "slack_token": "xox" + "b-123456789012-123456789012-aBcDeFgHiJkLmNoPqRsTuVwX",
         "stripe_key": "sk_live_" + "a1B2c3D4e5F6g7H8i9J0kLmN",
         "npm_token": "npm_" + "a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ",
     }
