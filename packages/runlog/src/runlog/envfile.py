@@ -26,6 +26,11 @@ def secret_env(name: str, env: Mapping[str, str] | None = None, default: str | N
         except PermissionError as error:
             # The raw error names the syscall. What the operator has to fix is the mount, so say that.
             raise ValueError(f"{name}_FILE ({path}) cannot be read: {error.strerror or 'permission denied'}") from error
+        except UnicodeDecodeError as error:
+            # A file written on Windows is often UTF-16, and the decode error names a codec rather than the mount.
+            raise ValueError(
+                f"{name}_FILE ({path}) is not valid UTF-8 (byte {error.start}: {error.reason})"
+            ) from error
         if value.startswith("\ufeff"):
             # An editor that saves UTF-8 with a BOM leaves a character the terminal does not show in front of the key,
             # so every request fails authentication with a secret that looks right in the file and on screen.
