@@ -52,7 +52,10 @@ def test_known_key_patterns_are_scrubbed_without_knowing_the_key() -> None:
                "aws_access_key": "AKIAIOSFODNN7EXAMPLE", "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk",
                "google_api_key": "AIza" + "x" * 35, "private_key_block": "-----BEGIN RSA PRIVATE KEY-----",
                "basic_auth": "Authorization: Basic bWVtb3J5bGFiOmh1bnRlcjI=",
-               "github_token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2}
+               "github_token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2,
+               "slack_token": "xoxb-123456789012-123456789012-" + "aBcDeFgHiJkLmNoPqRsTuVwX",
+               "stripe_key": "sk_live_" + "a1B2c3D4e5F6g7H8i9J0kLmN",
+               "npm_token": "npm_" + "a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ"}
     for name, sample in samples.items():
         assert name in scan_text(f"leak: {sample}"), name
         assert name in scan_bytes(f"leak: {sample}".encode())
@@ -191,3 +194,18 @@ def test_a_github_token_is_scrubbed_without_knowing_it() -> None:
     assert token not in out and REDACTED in out
     fine_grained = "github_pat_" + "11ABCDEFG0123456789_" * 2 + "abcdef"
     assert "github_token" in scan_text(f"leak: {fine_grained}")
+
+
+def test_the_tokens_a_ci_log_actually_carries_are_scrubbed() -> None:
+    """Slack, Stripe and npm credentials are as common in a run log as an API key, and none of them looked like one of
+    the shapes the scan knew."""
+    samples = {
+        "slack_token": "xoxb-123456789012-123456789012-" + "aBcDeFgHiJkLmNoPqRsTuVwX",
+        "stripe_key": "sk_live_" + "a1B2c3D4e5F6g7H8i9J0kLmN",
+        "npm_token": "npm_" + "a1B2c3D4e5F6g7H8i9J0kLmNoPqRsTuVwXyZ",
+    }
+    redactor = Redactor()
+    for name, sample in samples.items():
+        assert name in scan_text(f"leak: {sample}"), name
+        out = redactor.text(f"leak: {sample}")
+        assert sample not in out and REDACTED in out, name
