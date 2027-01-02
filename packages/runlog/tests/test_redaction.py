@@ -51,7 +51,8 @@ def test_known_key_patterns_are_scrubbed_without_knowing_the_key() -> None:
     samples = {"anthropic_key": KEY, "openai_style_key": "sk-proj-" + "a1B2" * 12, "bearer_token": "Authorization: Bearer abcDEF123456789012345678",
                "aws_access_key": "AKIAIOSFODNN7EXAMPLE", "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk",
                "google_api_key": "AIza" + "x" * 35, "private_key_block": "-----BEGIN RSA PRIVATE KEY-----",
-               "basic_auth": "Authorization: Basic bWVtb3J5bGFiOmh1bnRlcjI="}
+               "basic_auth": "Authorization: Basic bWVtb3J5bGFiOmh1bnRlcjI=",
+               "github_token": "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2}
     for name, sample in samples.items():
         assert name in scan_text(f"leak: {sample}"), name
         assert name in scan_bytes(f"leak: {sample}".encode())
@@ -179,3 +180,14 @@ def test_both_are_named_by_the_scans_so_a_sink_can_report_what_it_saw() -> None:
     assert set(scan_text(text)) == {"url_credentials", "basic_auth"}
     assert set(scan_bytes(text.encode())) == {"url_credentials", "basic_auth"}
     assert scan_text("nothing to see") == []
+
+
+def test_a_github_token_is_scrubbed_without_knowing_it() -> None:
+    """A personal access token is the credential most likely to sit in a CI log, and the pattern scan did not know the
+    shape: the token went into the event, the memory file and the export untouched."""
+    token = "ghp_" + "a1B2c3D4e5F6g7H8i9J0" * 2
+    assert "github_token" in scan_text(f"leak: {token}")
+    out = Redactor().text(f"leak: {token}")
+    assert token not in out and REDACTED in out
+    fine_grained = "github_pat_" + "11ABCDEFG0123456789_" * 2 + "abcdef"
+    assert "github_token" in scan_text(f"leak: {fine_grained}")
