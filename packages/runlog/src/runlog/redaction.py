@@ -22,6 +22,9 @@ KEY_PATTERNS: dict[str, re.Pattern[str]] = {
     "aws_access_key": re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
     "jwt": re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\b"),
     "google_api_key": re.compile(r"\bAIza[0-9A-Za-z_\-]{35}\b"),
+    # A personal access token is the credential most likely to sit in a CI log: classic tokens carry a four-letter
+    # prefix and fine-grained ones carry github_pat_. Both are long enough that nothing else looks like them.
+    "github_token": re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b"),
     # A Basic credential is only a base64 pair, so the whole header goes: there is nothing in it worth keeping.
     "basic_auth": re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/=]{8,}"),
     # the whole block, not just its BEGIN line: the base64 between the lines is the secret. An unterminated block
