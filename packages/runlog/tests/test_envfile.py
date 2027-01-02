@@ -68,3 +68,12 @@ def test_a_secret_file_that_cannot_be_read_says_which_file(tmp_path) -> None:  #
             secret_env("X", {"X_FILE": str(f)})
     finally:
         f.chmod(0o600)
+
+
+def test_a_secret_file_that_is_not_utf8_is_refused_with_its_path(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A file written on Windows is often UTF-16, and reading it as UTF-8 raised UnicodeDecodeError, which names a codec
+    rather than the mount the operator has to fix."""
+    path = tmp_path / "token"
+    path.write_text("s3cr3t", encoding="utf-16")
+    with pytest.raises(ValueError, match="not valid UTF-8"):
+        secret_env("TOKEN", {"TOKEN_FILE": str(path)})
