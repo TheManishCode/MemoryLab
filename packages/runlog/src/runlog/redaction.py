@@ -25,6 +25,10 @@ KEY_PATTERNS: dict[str, re.Pattern[str]] = {
     # A personal access token is the credential most likely to sit in a CI log: classic tokens carry a four-letter
     # prefix and fine-grained ones carry github_pat_. Both are long enough that nothing else looks like them.
     "github_token": re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b"),
+    # The same argument for the other three a run log carries: a Slack bot token, a Stripe secret key and an npm token.
+    "slack_token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"),
+    "stripe_key": re.compile(r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
+    "npm_token": re.compile(r"\bnpm_[A-Za-z0-9]{36,}\b"),
     # A Basic credential is only a base64 pair, so the whole header goes: there is nothing in it worth keeping.
     "basic_auth": re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/=]{8,}"),
     # the whole block, not just its BEGIN line: the base64 between the lines is the secret. An unterminated block
